@@ -51,11 +51,11 @@ export const DEFAULT_PREFERENCES: WorkspacePreferences = {
   dailyGoal: 8,
   sound: true,
   font: 'system',
-  widget: { material: 'liquid', opacity: 100, glassTransparency: 28, glassBlur: 14, glassStrength: 50, darkMode: 'system', alwaysOnTop: true, snap: 'top-right', fontSize: 100, locked: false, clickThrough: false, motto: 'Every Second Counts', quadrantPalette: 'white' },
+  widget: { material: 'liquid', opacity: 100, glassTransparency: 28, glassBlur: 14, glassStrength: 50, darkMode: 'system', alwaysOnTop: true, snap: 'top-right', fontSize: 100, locked: false, clickThrough: false, motto: 'Every Second Counts', quadrantPalette: 'white', pinnedWidget: null },
   navOrder: ['today', 'pomodoro', 'habits', 'calendar', 'quadrant', 'widgets', 'search', 'assistant'],
   navHidden: ['search'],
   railExpanded: false,
-  ui: { themeMode: 'system', palette: 'tide', windowEffect: 'liquid', windowBlur: 14, windowOpacity: 100, alwaysOnTop: true, uiScale: 1, sidebarOpen: true, glassBackground: 'system', widgetEnabled: true, motion: 'full', liquidStrength: 50, windowBackgroundId: 'default', artworkBlur: 1, widgetDisplayMode: 'normal', remindersEnabled: true, reminderLeadMinutes: 15, aiEndpoint: '', aiModel: '', aiTemperature: 0.4 },
+  ui: { themeMode: 'system', palette: 'tide', windowEffect: 'liquid', windowBlur: 14, windowOpacity: 100, alwaysOnTop: true, uiScale: 1, sidebarOpen: true, glassBackground: 'system', widgetEnabled: true, motion: 'full', liquidStrength: 50, windowBackgroundId: 'default', artworkBlur: 1, widgetDisplayMode: 'desktop', remindersEnabled: true, reminderLeadMinutes: 15, aiEndpoint: '', aiModel: '', aiTemperature: 0.4, taskRecognition: 'local' },
 }
 
 export const NAV_ITEMS: Array<{ id: NavId; label: string }> = [
@@ -540,6 +540,7 @@ export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtr
       quadrantPalette: validQuadrantPalettes.includes(widgetPref.quadrantPalette as QuadrantPaletteId)
         ? widgetPref.quadrantPalette as QuadrantPaletteId
         : DEFAULT_PREFERENCES.widget.quadrantPalette,
+      pinnedWidget: WIDGET_KINDS.some((item) => item.kind === widgetPref.pinnedWidget) ? widgetPref.pinnedWidget as WidgetKind : null,
     },
     navOrder,
     navHidden,
@@ -559,12 +560,13 @@ export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtr
       liquidStrength: numberIn(uiRecord.liquidStrength, DEFAULT_PREFERENCES.ui.liquidStrength, 0, 100),
       windowBackgroundId: text(uiRecord.windowBackgroundId, DEFAULT_PREFERENCES.ui.windowBackgroundId, 60) || DEFAULT_PREFERENCES.ui.windowBackgroundId,
       artworkBlur: numberIn(uiRecord.artworkBlur, DEFAULT_PREFERENCES.ui.artworkBlur, 0, 32),
-      widgetDisplayMode: uiRecord.widgetDisplayMode === 'floating' || uiRecord.widgetDisplayMode === 'desktop' ? uiRecord.widgetDisplayMode : 'normal',
+      widgetDisplayMode: uiRecord.widgetDisplayMode === 'floating' || uiRecord.widgetDisplayMode === 'normal' ? uiRecord.widgetDisplayMode : 'desktop',
       remindersEnabled: uiRecord.remindersEnabled !== false,
       reminderLeadMinutes: numberIn(uiRecord.reminderLeadMinutes, DEFAULT_PREFERENCES.ui.reminderLeadMinutes, 0, 10080),
       aiEndpoint: text(uiRecord.aiEndpoint, '', 240),
       aiModel: text(uiRecord.aiModel, '', 80),
       aiTemperature: numberIn(uiRecord.aiTemperature ?? 0.4, 0.4, 0, 2),
+      taskRecognition: uiRecord.taskRecognition === 'ai' ? 'ai' : 'local',
     },
   }
 
@@ -609,6 +611,7 @@ export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtr
         quadrantPalette: validQuadrantPalettes.includes(presetWidget.quadrantPalette as QuadrantPaletteId)
           ? presetWidget.quadrantPalette as QuadrantPaletteId
           : preferences.widget.quadrantPalette,
+        pinnedWidget: WIDGET_KINDS.some((item) => item.kind === presetWidget.pinnedWidget) ? presetWidget.pinnedWidget as WidgetKind : null,
       }
       widgetPresets.push({
         id,

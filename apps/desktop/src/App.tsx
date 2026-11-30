@@ -174,6 +174,22 @@ export default function App() {
   const [remindEnabled, setRemindEnabled] = useState(() => loadBool('focusnotes.remind', true))
   const [leadMinutes, setLeadMinutes] = useState(() => Number(window.localStorage.getItem('focusnotes.remindMinutes') ?? 15))
   const [hydratedUi, setHydratedUi] = useState<UiPreferences | null>(null)
+  const [aiReady, setAiReady] = useState(false)
+  const [aiStatus, setAiStatus] = useState<{ model: string; encrypted: boolean } | null>(null)
+  const refreshAiStatus = useCallback(() => {
+    void window.focusDesktop?.ai?.get?.().then((status) => {
+      setAiStatus(status ? { model: status.model, encrypted: status.encrypted } : null)
+      setAiReady(Boolean(status?.endpoint && status.model && status.hasKey))
+    }).catch(() => { setAiStatus(null); setAiReady(false) })
+  }, [])
+  useEffect(() => { refreshAiStatus() }, [refreshAiStatus])
+  const recognition = ws.ready ? ws.extras.preferences.ui.taskRecognition : 'local'
+  const setRecognition = useCallback((mode: 'local' | 'ai') => {
+    ws.updateExtras((current) => ({
+      ...current,
+      preferences: { ...current.preferences, ui: { ...current.preferences.ui, taskRecognition: mode } },
+    }))
+  }, [ws.updateExtras])
 
   useEffect(() => {
     if (!ws.ready) return
@@ -271,7 +287,8 @@ export default function App() {
   const todos = ws.todos
   // 倒数纪念日只在倒数卡片里出现，不进入任何待办视图与计数。
   const anniversaries = useMemo(
-    () => todos.filter((todo) => !todo.deleted && isAnniversary(todo) && todo.dueAt),
+    () => todos.filter((todo) => !todo.deleted && isAnniversary(todo) && todo.dueAt)
+      .sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!)),
     [todos],
   )
   const active = useMemo(() => todos.filter((todo) => !todo.deleted && !isAnniversary(todo)), [todos])
@@ -370,6 +387,11 @@ export default function App() {
   }, [palette])
 
   useEffect(() => window.focusDesktop?.onNavigateView((view) => setView(view as ViewId)), [])
+  useEffect(() => {
+    const handler = () => setSettingsOpen(true)
+    window.focusDesktop?.onSettingsOpen?.(handler)
+    return undefined
+  }, [])
   useEffect(() => { window.focusDesktop?.setOpacity(opacity / 100); window.localStorage.setItem('focusnotes.opacity', String(opacity)) }, [opacity])
 
 
@@ -521,6 +543,7 @@ export default function App() {
       onEdit={openTask}
       onDelete={(id) => setDeleting(todos.find((todo) => todo.id === id) ?? null)}
       onNewTask={() => openNew({ defaultDueAt })}
+      recognition={recognition} onRecognition={setRecognition} aiReady={aiReady}
     />
   } else if (view === 'recent') {
     const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString()
@@ -538,6 +561,7 @@ export default function App() {
       onEdit={openTask}
       onDelete={(id) => setDeleting(todos.find((todo) => todo.id === id) ?? null)}
       onNewTask={() => openNew()}
+      recognition={recognition} onRecognition={setRecognition} aiReady={aiReady}
     />
   } else if (view === 'inbox' || activeList || activeTagName) {
     const listId = activeList ?? (view === 'inbox' ? 'inbox' : null)
@@ -557,6 +581,7 @@ export default function App() {
       onEdit={openTask}
       onDelete={(id) => setDeleting(todos.find((todo) => todo.id === id) ?? null)}
       onNewTask={() => openNew({ defaultListId: listId ?? 'inbox' })}
+      recognition={recognition} onRecognition={setRecognition} aiReady={aiReady}
     />
   } else if (view === 'completed') {
     title = '已完成'
@@ -573,6 +598,7 @@ export default function App() {
       onEdit={openTask}
       onDelete={(id) => setDeleting(todos.find((todo) => todo.id === id) ?? null)}
       onNewTask={() => openNew()}
+      recognition={recognition} onRecognition={setRecognition} aiReady={aiReady}
     />
   } else if (view === 'trash') {
     title = '垃圾桶'
@@ -593,6 +619,7 @@ export default function App() {
       onPurge={(id) => void run(ws.purgeTask(id))}
       onPurgeAll={() => void run(ws.purgeTrash())}
       onNewTask={() => setView('today')}
+      recognition={recognition} onRecognition={setRecognition} aiReady={aiReady}
     />
   } else if (view === 'pomodoro') {
     title = '番茄专注'
@@ -656,7 +683,7 @@ export default function App() {
   } else if (view === 'assistant') {
     title = 'AI 助手'
     subtitle = '本地运行，数据不出设备'
-    content = <AssistantView tasks={active} onAddTask={(draft) => void run(ws.addTask(draft))} onNavigate={setView} onOpenSettings={() => setSettingsOpen(true)} />
+    content = <AssistantView tasks={active} onAddTask={(draft) => void run(ws.addTask(draft))} onNavigate={setView} onOpenSettings={() => setSettingsOpen(true)} recognition={recognition} aiReady={aiReady} aiStatus={aiStatus} />
   } else if (view === 'widgets') {
     title = '概览'
     subtitle = '一屏看到今天'
@@ -826,6 +853,7 @@ export default function App() {
     onImportPersonal={() => { void window.focusDesktop?.importPersonal().then((result) => { if (!result.canceled) setError(result.message || '') }) }}
     onOpenProfile={() => { setSettingsOpen(false); setProfilesOpen(true) }}
     onGiteeChanged={() => setGiteeReady((value) => value + 1)}
+    onAiSaved={refreshAiStatus}
     onReveal={() => { void profileHandlers.reveal() }}
     onClose={() => setSettingsOpen(false)}
   />

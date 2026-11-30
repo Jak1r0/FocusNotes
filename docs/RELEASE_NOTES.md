@@ -1,5 +1,49 @@
 # FocusNotes 发布说明
 
+## 0.2.3（Windows / Android）
+
+版本号：0.2.3（Android versionCode 11）
+
+### 变更
+
+- 修复桌面小部件右上角「···」菜单无法点按：drag 区内所有按钮补齐 no-drag；clickThrough 悬停可交互元素时不再穿透；弹出菜单增加高度上限与内部滚动。
+- 图钉点击后立即推送数据重排，图标高亮并显示短提示；上移/下移同样即时生效。
+- 安卓小部件新增倒数纪念日（按日期升序），数据由 WorkManager 每 15 分钟从 AsyncStorage 镜像刷新，应用前台仍实时推送；设置页新增「桌面小部件」添加引导。
+- 小部件展示文本抽成无 Android 依赖的纯函数，配本地 JVM 单测。
+
+### 兼容性
+
+- 桌面交互契约新增 3 条测试，锁定 drag 区、鼠标穿透与菜单裁剪。
+- Android versionCode 11，可从 0.2.2 覆盖安装。
+
+### 发布产物与校验
+
+- Windows：`FocusNotes-Setup-0.2.3.exe`，SHA-256 `d6847e1b88274b6144d1d17667da58305b741f4449e296cd9bffa5a01cb379c7`。
+- Android：`FocusNotes-0.2.3.apk`（versionCode 11，v1/v2/v3 签名），SHA-256 `5d7cdc49abb47faa4c4ebf2f95cf61558595d03cee3196f7b47370e8898879de`。
+- 签名证书 SHA-256：`7a851890d7d62edf66d08f7183846517cdcb98f6fc24fc23bfa87b2f2aa39c2b`，与 0.2.2 相同。
+
+## 0.2.2（Windows / Android）
+
+版本号：0.2.2（Android versionCode 10）
+
+### 变更
+
+- 桌面与移动端添加任务时都可切换「本地识别 / 大模型识别」，选择随个人档案同步；大模型不可用时自动回退本地解析。
+- 智能识别逻辑抽到 core 共享实现，两端行为一致。
+- 修复桌面小部件每日多次习惯只能打第一次卡的问题：小部件打卡改为按目标次数累计。
+- 修复桌面小部件倒数纪念日顺序：按日期升序排列，最近的日子优先显示。
+
+### 兼容性
+
+- `WorkspacePreferences.ui.taskRecognition` 新增，默认 `local`；旧档案自动补默认值。
+- Android versionCode 10，可从 0.2.1 覆盖安装。
+
+### 发布产物与校验
+
+- Windows：`FocusNotes-Setup-0.2.2.exe`，SHA-256 `38f307cf20184a7411274011e6227dd8b0c2aad64ee56649ddd5a3754b3f1bb1`。
+- Android：`FocusNotes-0.2.2.apk`（versionCode 10，v1/v2/v3 签名），SHA-256 `d56d500ceb726b6c88d8fd09b4042e29e2cce4c1cbdffc2fcfdf3f9bdd9159d9`。
+- 签名证书 SHA-256：`7a851890d7d62edf66d08f7183846517cdcb98f6fc24fc23bfa87b2f2aa39c2b`，与 0.2.1 相同。
+
 ## 0.2.1（Windows / Android）
 
 版本号：0.2.1（Android versionCode 9）

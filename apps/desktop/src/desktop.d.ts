@@ -56,6 +56,7 @@ export interface WidgetItem {
 
 export interface WidgetAppearance extends Pick<import('@focusnotes/core').WidgetPreferences, 'material' | 'opacity' | 'glassTransparency' | 'glassStrength' | 'snap' | 'fontSize' | 'motto' | 'locked' | 'clickThrough' | 'quadrantPalette'> {
   motion?: import('./motion').MotionMode
+  pinnedWidget?: import('@focusnotes/core').WidgetKind | null
   fontFamily: string
 }
 
@@ -100,6 +101,7 @@ declare global {
       setIgnoreMouseEvents(ignore: boolean, forward?: boolean): void
       onWorkspaceChanged(callback: () => void): () => void
       onNavigateView(callback: (view: string) => void): () => void
+      onSettingsOpen(callback: () => void): () => void
       setTheme(mode: ThemeMode): void
       onTheme(callback: (payload: ThemeApplyPayload) => void): () => void
       syncReminders(payload: ReminderPayload): void
@@ -120,6 +122,11 @@ declare global {
         openMain(view?: string): void
         close(): void
         onData(callback: (data: WidgetData) => void): () => void
+        openSettings(): void
+        sync(): Promise<{ ok: boolean; error?: string }>
+        order(payload: { kind: string; direction: -1 | 1 }): Promise<{ ok: boolean; widgets?: string[]; error?: string }>
+        pin(kind: string): Promise<{ ok: boolean; pinnedWidget?: string | null }>
+        setLocked(locked: boolean): void
       }
       workspace: {
         read(): Promise<WorkspaceDocument>

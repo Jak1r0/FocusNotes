@@ -128,6 +128,8 @@ export interface WidgetPreferences {
   motto: string
   /** 四象限图标配色方案。 */
   quadrantPalette: QuadrantPaletteId
+  /** 固定在小部件最上方的模块。 */
+  pinnedWidget: WidgetKind | null
 }
 
 /** 桌面小组件布局预设，随个人档案 JSON 保存。 */
@@ -168,6 +170,8 @@ export interface UiPreferences {
   aiEndpoint: string
   aiModel: string
   aiTemperature: number
+  /** 添加任务时使用本地解析还是大模型识别。 */
+  taskRecognition: 'local' | 'ai'
 }
 
 export interface WorkspacePreferences {

@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('focusDesktop', {
     ipcRenderer.on('navigate:view', listener)
     return () => ipcRenderer.removeListener('navigate:view', listener)
   },
+  onSettingsOpen: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on('navigate:settings', listener)
+    return () => ipcRenderer.removeListener('navigate:settings', listener)
+  },
   onWorkspaceChanged: (callback) => {
     const listener = () => callback()
     ipcRenderer.on('workspace:changed', listener)
@@ -50,6 +55,11 @@ contextBridge.exposeInMainWorld('focusDesktop', {
     appearance: (prefs) => ipcRenderer.send('widget:appearance', prefs),
     add: (title) => ipcRenderer.invoke('widget:add', title),
     openMain: (view) => ipcRenderer.send('widget:open-main', view),
+    openSettings: () => ipcRenderer.send('widget:open-settings'),
+    sync: () => ipcRenderer.invoke('widget:sync'),
+    order: (payload) => ipcRenderer.invoke('widget:order', payload),
+    pin: (kind) => ipcRenderer.invoke('widget:pin', kind),
+    setLocked: (locked) => ipcRenderer.send('widget:set-locked', locked),
     close: () => ipcRenderer.send('widget:close'),
     onData: (callback) => {
       const listener = (_event, payload) => callback(payload)

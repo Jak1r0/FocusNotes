@@ -19,8 +19,8 @@ android {
         applicationId "com.focusnotes"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 9
-        versionName "0.2.1"
+        versionCode 11
+        versionName "0.2.3"
     }
     buildFeatures { buildConfig true }
     signingConfigs {
@@ -49,4 +49,6 @@ android {
 dependencies {
     implementation("com.facebook.react:react-android")
     implementation("com.facebook.react:hermes-android")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -214,3 +214,13 @@ describe('createGiteeSync', () => {
     await expect(sync.pull()).rejects.toThrow('读取失败')
   })
 })
+
+describe('小部件模块排序', () => {
+  it('上移下移与置顶', async () => {
+    const { pinnedWidgetOrder, reorderWidget } = await import('../src/index')
+    expect(reorderWidget(['tasks', 'habits', 'calendar'], 'habits', -1)).toEqual(['habits', 'tasks', 'calendar'])
+    expect(reorderWidget(['tasks'], 'tasks', -1)).toEqual(['tasks'])
+    expect(pinnedWidgetOrder(['tasks', 'habits', 'calendar'], 'calendar')).toEqual(['calendar', 'tasks', 'habits'])
+    expect(pinnedWidgetOrder(['tasks'], 'nope' as never)).toEqual(['tasks'])
+  })
+})

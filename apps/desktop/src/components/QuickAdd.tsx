@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CornerDownLeft, Plus, Sparkles } from 'lucide-react'
-import { HybridSmartParser, type ParsedTodoDraft, type TodoDraft, type TodoList } from '@focusnotes/core'
+import type { ParsedTodoDraft, TodoDraft, TodoList } from '@focusnotes/core'
+import { parseTodoInput } from '../recognition'
 import { updateGlassPointer } from '../glassInteraction'
 
 interface QuickAddProps {
@@ -9,6 +10,9 @@ interface QuickAddProps {
   defaultDueAt?: string | null
   placeholder?: string
   onAdd: (draft: TodoDraft) => Promise<unknown>
+  recognition: 'local' | 'ai'
+  onRecognition: (mode: 'local' | 'ai') => void
+  aiReady: boolean
 }
 
 function humanDue(value: string | null | undefined): string {
@@ -24,8 +28,7 @@ function humanDue(value: string | null | undefined): string {
   }).format(date)
 }
 
-export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '添加任务，试试「明天下午3点提交报告」', onAdd }: QuickAddProps) {
-  const parser = useMemo(() => new HybridSmartParser(), [])
+export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '添加任务，试试「明天下午3点提交报告」', onAdd, recognition, onRecognition, aiReady }: QuickAddProps) {
   const [text, setText] = useState('')
   const [preview, setPreview] = useState<ParsedTodoDraft | null>(null)
   const [busy, setBusy] = useState(false)
@@ -42,7 +45,7 @@ export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '�
       }
     }
     const timer = window.setTimeout(() => {
-      parser.parse(value).then((result) => {
+      parseTodoInput(value, recognition).then((result) => {
         if (alive) setPreview(result)
       }).catch(() => { /* 预览失败不阻塞提交 */ })
     }, 220)
@@ -50,7 +53,7 @@ export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '�
       alive = false
       window.clearTimeout(timer)
     }
-  }, [text, parser])
+  }, [text, recognition])
 
   const submit = async () => {
     const value = text.trim()
@@ -58,7 +61,7 @@ export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '�
     setBusy(true)
     setError('')
     try {
-      const parsed = await parser.parse(value)
+      const parsed = await parseTodoInput(value, recognition)
       await onAdd({
         title: parsed.title || value,
         dueAt: parsed.dueAt ?? defaultDueAt ?? null,
@@ -91,6 +94,13 @@ export function QuickAdd({ lists, defaultListId, defaultDueAt, placeholder = '�
           placeholder={placeholder}
           aria-label="快速添加任务"
         />
+        <button
+          className={`recognition-toggle${recognition === 'ai' ? ' ai' : ''}`}
+          onClick={() => onRecognition(recognition === 'local' ? 'ai' : 'local')}
+          disabled={!aiReady && recognition === 'local'}
+          title={aiReady ? `当前：${recognition === 'ai' ? '大模型识别' : '本地识别'}，点击切换` : '请先在设置里配置大模型'}
+          aria-label="切换识别方式"
+        >{recognition === 'ai' ? 'AI' : '本地'}</button>
         <button className="quick-submit" onClick={() => void submit()} disabled={!text.trim() || busy} aria-label="添加">
           {busy ? '…' : <CornerDownLeft size={15} />}
         </button>

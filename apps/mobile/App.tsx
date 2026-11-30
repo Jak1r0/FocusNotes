@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Animated, Easing, NativeModules, PermissionsAndroid, Platform, StatusBar, StyleSheet, Switch, TextInput, Vibration, useColorScheme } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import Clipboard from '@react-native-clipboard/clipboard'
 import Slider from '@react-native-community/slider'
 import PagerView, { type PagerViewOnPageScrollEvent, type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
-import { CalendarDays, Check, Cloud, Database, Flame, ListTodo, NotebookPen, Plus, Upload, Download, Pencil, Settings, Timer } from 'lucide-react-native'
+import { CalendarDays, Check, Cloud, Database, Flame, ListTodo, NotebookPen, Plus, Upload, Download, Pencil, Settings, Timer, ClipboardPaste, Eye, EyeOff } from 'lucide-react-native'
 import {
   assistantEndpoint,
+  MODEL_PRESETS,
   buildSyncPayload,
   clampReminderMinutes,
   createDefaultExtras,
@@ -142,6 +144,8 @@ export default function App() {
   const [gitee, setGitee] = useState<GiteeConfig | null>(null)
   const [aiDraft, setAiDraft] = useState({ endpoint: '', model: '', apiKey: '', temperature: '0.4' })
   const [aiNote, setAiNote] = useState('')
+  const [aiProvider, setAiProvider] = useState('custom')
+  const [showAiKey, setShowAiKey] = useState(false)
   const [giteeDraft, setGiteeDraft] = useState({ owner: '', repo: '', branch: 'master', path: 'focusnotes/data.json', token: '' })
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle')
   const [syncNote, setSyncNote] = useState('')
@@ -219,7 +223,7 @@ export default function App() {
 
   useEffect(() => {
     const widget = NativeModules.FocusNotesWidget as WidgetModule | undefined
-    const payload = todos.filter((todo) => !todo.completed && !todo.deleted).slice(0, 12).map((todo) => ({ id: todo.id, title: todo.title, dueAt: todo.dueAt, color: QUADRANTS[quadrantOf(todo)].color }))
+    const payload = todos.filter((todo) => !todo.completed && !todo.deleted).slice(0, 12).map((todo) => ({ id: todo.id, title: todo.title, dueAt: todo.dueAt, tags: todo.tags, color: QUADRANTS[quadrantOf(todo)].color }))
     widget?.updateTodos(JSON.stringify(payload))
   }, [todos])
 
@@ -400,6 +404,8 @@ export default function App() {
           temperature: String(extrasRef.current.preferences.ui.aiTemperature || 0.4),
           apiKey: key || '',
         }))
+        const matched = MODEL_PRESETS.find((item) => item.id !== 'custom' && extrasRef.current.preferences.ui.aiEndpoint.startsWith(item.endpoint))
+        setAiProvider(matched?.id ?? 'custom')
       })
       .catch(() => undefined)
   }, [])
@@ -701,7 +707,7 @@ export default function App() {
               <Text style={styles.listPillCount}>{todos.filter((todo) => todo.listId === list.id && !todo.completed && !todo.deleted).length}</Text>
             </Pressable>)}
           </ScrollView>
-          <SmartComposer preferences={extras.preferences} onAdd={async (draft) => {
+          <SmartComposer preferences={extras.preferences} onRecognition={(mode) => run(updateExtras((current) => ({ ...current, preferences: { ...current.preferences, ui: { ...current.preferences.ui, taskRecognition: mode } } })))} onAdd={async (draft) => {
             if (draft.dueAt && defaultReminderMinutesBefore > 0) await requestNotificationPermission()
             await store.add({ ...draft, listId: selectedListId === 'all' ? (draft.listId ?? 'inbox') : selectedListId })
           }} />
@@ -788,7 +794,7 @@ export default function App() {
       </PagerView>
       {page === 'data' && <ScrollView style={styles.settingsOverlay} contentContainerStyle={[styles.content, { paddingBottom: Math.round(100 * layoutScale) }]} keyboardShouldPersistTaps="handled">
         <View style={[styles.intro, { marginVertical: Math.round(22 * layoutScale) }]}><View style={styles.introText}><Text style={styles.eyebrow}>MY FOCUS</Text><Text style={styles.title}>设置，按你的习惯。</Text><Text style={styles.subtitle}>外观、提醒、存储和同步。</Text></View></View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>Gitee 云同步</Text><Text style={styles.actionHint}>{gitee ? `${gitee.owner}/${gitee.repo} · ${syncState === 'syncing' ? '同步中…' : syncState === 'ok' ? '已连接' : syncState === 'error' ? '同步失败' : '未同步'}` : '填写后自动上传下载，数据存在你自己的 Gitee 私有仓库'}</Text></View>
             {(['owner', 'repo', 'branch', 'path', 'token'] as const).map((field) => <View key={field} style={styles.giteeRow}>
               <Text style={styles.giteeLabel}>{field === 'owner' ? '用户名' : field === 'repo' ? '仓库' : field === 'branch' ? '分支' : field === 'path' ? '路径' : '令牌'}</Text>
@@ -804,48 +810,82 @@ export default function App() {
             </View>
             {!!syncNote && <Text style={styles.giteeNote}>{syncNote}</Text>}
           </View>
-          <View style={styles.layoutSettings}>
-            <View><Text style={styles.actionTitle}>AI 助手</Text><Text style={styles.actionHint}>OpenAI 兼容接口；端点与模型随档案同步，密钥仅存本机</Text></View>
-            <TextInput style={styles.giteeInput} value={aiDraft.endpoint} autoCapitalize="none" autoCorrect={false}
-              placeholder="https://api.deepseek.com" placeholderTextColor="#8e8d93" aria-label="模型接口地址"
-              onChangeText={(value) => setAiDraft((current) => ({ ...current, endpoint: value }))} />
-            <TextInput style={styles.giteeInput} value={aiDraft.model} autoCapitalize="none" autoCorrect={false}
-              placeholder="deepseek-chat" placeholderTextColor="#8e8d93" aria-label="模型名称"
-              onChangeText={(value) => setAiDraft((current) => ({ ...current, model: value }))} />
-            <TextInput style={styles.giteeInput} value={aiDraft.apiKey} autoCapitalize="none" autoCorrect={false}
-              secureTextEntry placeholder={aiDraft.endpoint ? 'API 密钥，留空表示不修改' : 'API 密钥'} placeholderTextColor="#8e8d93" aria-label="API 密钥"
-              onChangeText={(value) => setAiDraft((current) => ({ ...current, apiKey: value }))} />
-            <Pressable style={styles.giteeSave} onPress={() => void saveAiConfig()}><Text style={styles.giteeSaveText}>保存模型配置</Text></Pressable>
-            {!!aiNote && <Text style={styles.giteeNote}>{aiNote}</Text>}
+          <View style={styles.settingsCard}>
+            <View><Text style={styles.settingsCardTitle}>AI 助手</Text><Text style={styles.actionHint}>选择服务商或自定义接口；端点与模型随档案同步，密钥仅存本机</Text></View>
+            <View style={styles.providerRow}>
+              {MODEL_PRESETS.map((item) => <Pressable key={item.id}
+                style={[styles.providerChip, aiProvider === item.id && styles.providerChipActive]}
+                onPress={() => {
+                  setAiProvider(item.id)
+                  if (item.id !== 'custom' || !aiDraft.endpoint) setAiDraft((current) => ({ ...current, endpoint: item.endpoint, model: item.model }))
+                }}>
+                <Text style={[styles.providerText, aiProvider === item.id && styles.providerTextActive]}>{item.label}</Text>
+              </Pressable>)}
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>接口地址</Text>
+              <TextInput style={styles.fieldInput} value={aiDraft.endpoint} autoCapitalize="none" autoCorrect={false}
+                placeholder="https://api.deepseek.com" placeholderTextColor="#8e8d93" aria-label="模型接口地址"
+                onChangeText={(value) => setAiDraft((current) => ({ ...current, endpoint: value }))} />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>模型名称</Text>
+              <TextInput style={styles.fieldInput} value={aiDraft.model} autoCapitalize="none" autoCorrect={false}
+                placeholder="deepseek-chat" placeholderTextColor="#8e8d93" aria-label="模型名称"
+                onChangeText={(value) => setAiDraft((current) => ({ ...current, model: value }))} />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>API 密钥</Text>
+              <View style={styles.secretRow}>
+                <TextInput style={[styles.fieldInput, styles.secretInput]} value={aiDraft.apiKey} autoCapitalize="none" autoCorrect={false}
+                  secureTextEntry={!showAiKey} placeholder={aiDraft.endpoint ? '留空表示不修改' : '粘贴或输入 API 密钥'} placeholderTextColor="#8e8d93" aria-label="API 密钥"
+                  onChangeText={(value) => setAiDraft((current) => ({ ...current, apiKey: value }))} />
+                <Pressable style={styles.secretAction} onPress={() => void Clipboard.getString().then((text) => { if (text) { setAiDraft((current) => ({ ...current, apiKey: text.trim() })); setAiNote('已从剪贴板粘贴密钥，请核对后保存。') } }).catch(() => setAiNote('读取剪贴板失败，请长按输入框粘贴。'))} aria-label="粘贴密钥"><ClipboardPaste size={17} color="#0071e3" /></Pressable>
+                <Pressable style={styles.secretAction} onPress={() => setShowAiKey((value) => !value)} aria-label={showAiKey ? '隐藏密钥' : '显示密钥'}>{showAiKey ? <EyeOff size={17} color="#0071e3" /> : <Eye size={17} color="#0071e3" />}</Pressable>
+              </View>
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>创造性 temperature</Text>
+              <TextInput style={styles.fieldInput} value={aiDraft.temperature} keyboardType="decimal-pad"
+                placeholder="0.4" placeholderTextColor="#8e8d93" aria-label="temperature"
+                onChangeText={(value) => setAiDraft((current) => ({ ...current, temperature: value }))} />
+            </View>
+            <Pressable style={styles.primaryAction} onPress={() => void saveAiConfig()}><Text style={styles.primaryActionText}>保存模型配置</Text></Pressable>
+            {!!aiNote && <Text style={styles.fieldNote}>{aiNote}</Text>}
           </View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
+            <View><Text style={styles.settingsCardTitle}>桌面小部件</Text><Text style={styles.actionHint}>可添加到启动器桌面或最左页；内容包含待办、习惯与倒数纪念日</Text></View>
+            <Text style={styles.fieldNote}>1. 在桌面空白处长按，进入编辑模式。{`\n`}2. 选择「小部件」→「FocusNotes」，挑选 1×1 / 2×1 / 2×2 / 4×4 尺寸。{`\n`}3. 拖到桌面最左页即可作为负一屏使用。部分启动器需要在桌面编辑页手动添加。</Text>
+            <Text style={styles.fieldNote}>数据每 15 分钟自动刷新；应用在前台时实时更新。倒数纪念日按日期由近到远显示。</Text>
+          </View>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>外观模式</Text><Text style={styles.actionHint}>跟随系统，或手动选择明暗主题</Text></View>
             <View style={styles.optionRow}>{([
               ['system', '跟随系统'], ['light', '浅色'], ['dark', '深色'],
             ] as const).map(([value, label]) => <Pressable key={value} style={[styles.densityButton, darkMode === value && styles.densityButtonSelected]} onPress={() => changeAppearance(value)}><Text style={[styles.densityText, darkMode === value && styles.densityTextSelected]}>{label}</Text></Pressable>)}</View>
           </View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>字体大小</Text><Text style={styles.actionHint}>当前 {extras.preferences.widget.fontSize}% · 线性调整</Text></View>
             <Slider style={styles.settingSlider} minimumValue={80} maximumValue={140} step={5}
               value={extras.preferences.widget.fontSize} onSlidingComplete={(value) => changeFontSize(Math.round(value))}
               minimumTrackTintColor="#0071e3" maximumTrackTintColor="#d1d1d6" thumbTintColor="#0071e3" />
             <Text style={styles.sliderScale}><Text>80%</Text><Text>140%</Text></Text>
           </View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>默认提前提醒</Text><Text style={styles.actionHint}>{defaultReminderMinutesBefore === 0 ? '关闭' : `当前 ${defaultReminderMinutesBefore} 分钟前`} · 可拖动调整</Text></View>
             <Slider style={styles.settingSlider} minimumValue={0} maximumValue={120} step={5}
               value={defaultReminderMinutesBefore} onSlidingComplete={(value) => changeDefaultReminder(Math.round(value))}
               minimumTrackTintColor="#0071e3" maximumTrackTintColor="#d1d1d6" thumbTintColor="#0071e3" />
             <Text style={styles.sliderScale}><Text>关闭</Text><Text>120 分钟</Text></Text>
           </View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>界面高度</Text><Text style={styles.actionHint}>当前 {Math.round(layoutScale * 100)}% · 紧凑 / 标准 / 宽松</Text></View>
             <Slider style={styles.settingSlider} minimumValue={0.8} maximumValue={1.3} step={0.05}
               value={layoutScale} onSlidingComplete={changeLayoutScale}
               minimumTrackTintColor="#0071e3" maximumTrackTintColor="#d1d1d6" thumbTintColor="#0071e3" />
             <Text style={styles.sliderScale}><Text>紧凑</Text><Text>标准</Text><Text>宽松</Text></Text>
           </View>
-          <View style={styles.layoutSettings}>
+          <View style={styles.settingsCard}>
             <View><Text style={styles.actionTitle}>日历联动</Text><Text style={styles.actionHint}>与系统日历双向配合，权限可随时关闭</Text></View>
             <View style={styles.calendarOption}>
               <View style={styles.calendarOptionText}><Text style={styles.actionTitle}>同步新待办时提示</Text><Text style={styles.actionHint}>发现远端新未完成待办时，询问是否写入系统日历</Text></View>
@@ -973,6 +1013,22 @@ const styles = StyleSheet.create({
   localStatus: { marginTop: 22, color: '#8e8d93', fontSize: 10, textAlign: 'center' },
   savedDot: { color: '#30a46c' },
   dataCard: { gap: 4, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  settingsCard: { gap: 12, marginBottom: 14, padding: 16, borderRadius: 16, backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: .04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  settingsCardTitle: { color: '#1d1d1f', fontSize: 15, fontWeight: '600' },
+  providerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  providerChip: { minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: '#d1d1d6', borderRadius: 19, backgroundColor: '#fff' },
+  providerChipActive: { borderColor: '#0071e3', backgroundColor: '#eaf3ff' },
+  providerText: { color: '#6e6e73', fontSize: 12, fontWeight: '600' },
+  providerTextActive: { color: '#0071e3' },
+  fieldGroup: { gap: 6 },
+  fieldLabel: { color: '#6e6e73', fontSize: 11, fontWeight: '600' },
+  fieldInput: { minHeight: 44, paddingHorizontal: 12, color: '#1d1d1f', fontSize: 14, borderRadius: 10, backgroundColor: '#f5f5f7' },
+  secretRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  secretInput: { flex: 1 },
+  secretAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#f5f5f7' },
+  primaryAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#0071e3' },
+  primaryActionText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  fieldNote: { color: '#6e6e73', fontSize: 11, lineHeight: 16 },
   layoutSettings: { gap: 11, paddingBottom: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e5ea' },
   densityOptions: { flexDirection: 'row', gap: 8 },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# 创建 GitHub Release 并上传 0.2.1 产物。
-# 用法：bash scripts/publish-release.sh
+# 创建 GitHub Release 并上传当前版本产物。
+# 版本从根目录 package.json 读取；正文取 RELEASE_NOTES.md 对应段落。
 # 凭据来自本机 Git Credential Manager，不会写入脚本或仓库。
 set -euo pipefail
 
 OWNER=Jak1r0
 REPO=FocusNotes
-TAG=v0.2.1
-TITLE="FocusNotes 0.2.1"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(python - "$ROOT/package.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1], encoding='utf-8'))['version'])
+PY
+)"
+TAG="v$VERSION"
+TITLE="FocusNotes $VERSION"
 ART="$ROOT/artifacts"
 NOTES="$ROOT/docs/RELEASE_NOTES.md"
 
@@ -23,13 +28,15 @@ api() {
     -H "X-GitHub-Api-Version: 2022-11-28" "$@"
 }
 
-# 取 RELEASE_NOTES.md 里 0.2.1 段落作为正文
-BODY="$(python - "$NOTES" <<'PY'
-import sys
+# 取 RELEASE_NOTES.md 中当前版本段落作为正文（截止到下一个 ## 标题）
+BODY="$(VERSION="$VERSION" python - "$NOTES" <<'PY'
+import os, re, sys
 text = open(sys.argv[1], encoding='utf-8').read()
-start = text.index('## 0.2.1')
-end = text.index('## 0.2.0', start)
-print(text[start:end].strip())
+version = re.escape(os.environ['VERSION'])
+match = re.search(r'^## ' + version + r'\b.*?(?=^## |\Z)', text, re.S | re.M)
+if not match:
+    raise SystemExit('发布说明缺少版本段落：' + os.environ['VERSION'])
+print(match.group(0).strip())
 PY
 )"
 
@@ -42,11 +49,11 @@ UPLOAD_URL="$(printf '%s' "$RELEASE_JSON" | python -c 'import json,sys;print(jso
 RELEASE_HTML="$(printf '%s' "$RELEASE_JSON" | python -c 'import json,sys;print(json.load(sys.stdin)["html_url"])')"
 
 for file in \
-  "FocusNotes-Setup-0.2.1.exe" \
-  "FocusNotes-Setup-0.2.1.exe.sha256" \
-  "FocusNotes-0.2.1.apk" \
-  "FocusNotes-0.2.1.apk.sha256" \
-  "FocusNotes-0.2.1-cert.pem"
+  "FocusNotes-Setup-$VERSION.exe" \
+  "FocusNotes-Setup-$VERSION.exe.sha256" \
+  "FocusNotes-$VERSION.apk" \
+  "FocusNotes-$VERSION.apk.sha256" \
+  "FocusNotes-$VERSION-cert.pem"
 do
   echo "== 上传 $file =="
   curl -sS --fail-with-body -X POST \

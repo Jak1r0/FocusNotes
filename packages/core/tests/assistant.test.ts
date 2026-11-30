@@ -34,3 +34,14 @@ describe('AI 助手 OpenAI 兼容客户端', () => {
     expect(context).not.toContain('已完成')
   })
 })
+
+describe('大模型服务商预设', () => {
+  it('预置 OpenAI/DeepSeek/自定义，选择即填端点与模型', async () => {
+    const { MODEL_PRESETS, resolveModelPreset } = await import('../src/index')
+    expect(MODEL_PRESETS.map((item) => item.id)).toEqual(['openai', 'deepseek', 'custom'])
+    expect(resolveModelPreset('openai')?.endpoint).toContain('openai.com')
+    expect(resolveModelPreset('deepseek')?.model).toBe('deepseek-chat')
+    expect(resolveModelPreset('custom')?.endpoint).toBe('')
+    expect(resolveModelPreset('unknown')).toBeNull()
+  })
+})

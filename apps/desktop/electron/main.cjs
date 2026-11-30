@@ -469,7 +469,7 @@ function widgetData(doc = activeDoc()) {
   const completion = todayCompletionMain({ todos: taskTodos, extras, now })
   return {
     today: localDay(now),
-    appearance: { ...widgetPrefs, fontFamily, material },
+    appearance: { ...widgetPrefs, pinnedWidget: extras.preferences?.widget?.pinnedWidget ?? null, fontFamily, material },
     agendaCounts,
     quadrantCounts,
     items: open.slice(0, 12).map((todo) => ({
@@ -488,6 +488,7 @@ function widgetData(doc = activeDoc()) {
     doneToday: completion.total,
     completion,
     countdowns: todos.filter((todo) => isAnniversaryMain(todo) && todo.dueAt)
+      .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))
       .slice(0, 3)
       .map((todo) => ({ id: todo.id, title: todo.title, dueAt: todo.dueAt })),
   }
@@ -514,15 +515,15 @@ const FONT_FAMILIES = {
 
 /* ── 小部件磁吸：桌面边角 / 跟随前台应用窗口 ─────────────── */
 
-const widgetPrefs = { opacity: 100, glassTransparency: 28, glassStrength: 50, snap: 'top-right', fontSize: 100, motion: 'full', locked: false, clickThrough: false, motto: 'Every Second Counts', quadrantPalette: 'white' }
+const widgetPrefs = { opacity: 100, glassTransparency: 28, glassStrength: 50, snap: 'top-right', fontSize: 100, motion: 'full', locked: false, alwaysOnTop: true, clickThrough: false, motto: 'Every Second Counts', quadrantPalette: 'white' }
 const initialWidgetSize = { width: 168, height: 216 }
 let widgetSize = initialWidgetSize
 let snapTimer = null
-let widgetDisplayMode = 'normal'
+let widgetDisplayMode = 'desktop'
 let widgetModeChange = Promise.resolve()
 let widgetStatePath = ''
 let widgetState = { positions: {}, lastDisplayId: null }
-let savedWidgetDisplayMode = 'normal'
+let savedWidgetDisplayMode = 'desktop'
 let desktopWatchTimer = null
 let desktopWatchBusy = false
 let widgetBoundsTimer = null
@@ -706,6 +707,7 @@ function applyWidgetAppearance(prefs) {
     if (['full', 'light', 'off'].includes(prefs.motion)) widgetPrefs.motion = prefs.motion
     if (Number.isFinite(Number(prefs.fontSize))) widgetPrefs.fontSize = Math.min(140, Math.max(80, Number(prefs.fontSize)))
     if (typeof prefs.locked === 'boolean') widgetPrefs.locked = prefs.locked
+    if (typeof prefs.alwaysOnTop === 'boolean') widgetPrefs.alwaysOnTop = prefs.alwaysOnTop
     if (typeof prefs.clickThrough === 'boolean') widgetPrefs.clickThrough = prefs.clickThrough
     if (typeof prefs.motto === 'string') widgetPrefs.motto = prefs.motto.slice(0, 80)
     if (['white', 'classic', 'klein', 'morandi', 'dusk'].includes(prefs.quadrantPalette)) widgetPrefs.quadrantPalette = prefs.quadrantPalette
@@ -715,6 +717,7 @@ function applyWidgetAppearance(prefs) {
   widgetWindow.setSkipTaskbar(true)
   try {
     widgetWindow.setMovable(!widgetPrefs.locked)
+    widgetWindow.setAlwaysOnTop(widgetDisplayMode === 'floating' && widgetPrefs.alwaysOnTop, 'floating')
 
     if (widgetPrefs.clickThrough) widgetWindow.setIgnoreMouseEvents(true, { forward: true })
     else widgetWindow.setIgnoreMouseEvents(false)
@@ -844,7 +847,7 @@ function createWidgetWindow() {
   widgetWindow.on('closed', () => {
     stopDesktopWatch()
     widgetWindow = null
-    widgetDisplayMode = 'normal'
+    widgetDisplayMode = 'desktop'
   })
 }
 
@@ -1071,6 +1074,62 @@ function registerIpc() {
     void applySnap()
   })
 
+  ipcMain.on('widget:open-settings', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      mainWindow.webContents.send('navigate:settings')
+    }
+  })
+
+  ipcMain.handle('widget:sync', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, error: '主窗口不可用。' }
+    mainWindow.webContents.send('workspace:changed')
+    pushWidgetData(activeDoc())
+    return { ok: true }
+  })
+
+  ipcMain.on('widget:set-locked', (_event, locked) => {
+    widgetPrefs.locked = Boolean(locked)
+    if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.setMovable(!widgetPrefs.locked)
+    pushWidgetData()
+  })
+
+  ipcMain.handle('widget:order', (_event, payload) => {
+    const kind = payload?.kind
+    const direction = payload?.direction === -1 ? -1 : payload?.direction === 1 ? 1 : 0
+    if (!kind || !direction) return { ok: false, error: '无效排序参数。' }
+    const doc = activeDoc()
+    const extras = doc.extras && typeof doc.extras === 'object' ? doc.extras : {}
+    const kinds = Array.isArray(extras.widgets) ? extras.widgets : []
+    const index = kinds.indexOf(kind)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= kinds.length) return { ok: false, error: '模块已在边界。' }
+    const next = [...kinds]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    doc.extras = { ...extras, widgets: next }
+    doc.updatedAt = new Date().toISOString()
+    saveDoc(doc)
+    notifyWorkspaceChanged()
+    pushWidgetData(doc)
+    return { ok: true, widgets: next }
+  })
+
+  ipcMain.handle('widget:pin', (_event, kind) => {
+    const doc = activeDoc()
+    const extras = doc.extras && typeof doc.extras === 'object' ? doc.extras : {}
+    const preferences = extras.preferences && typeof extras.preferences === 'object' ? extras.preferences : {}
+    const widget = preferences.widget && typeof preferences.widget === 'object' ? preferences.widget : {}
+    const nextPinned = widget.pinnedWidget === kind ? null : kind
+    doc.extras = { ...extras, preferences: { ...preferences, widget: { ...widget, pinnedWidget: nextPinned } } }
+    doc.updatedAt = new Date().toISOString()
+    saveDoc(doc)
+    notifyWorkspaceChanged()
+    pushWidgetData(doc)
+    return { ok: true, pinnedWidget: nextPinned }
+  })
+
   ipcMain.on('widget:appearance', (_event, prefs) => {
     const previousSnap = widgetPrefs.snap
     applyWidgetAppearance(prefs)
@@ -1087,11 +1146,16 @@ function registerIpc() {
     const doc = activeDoc()
     const extras = doc.extras && typeof doc.extras === 'object' ? doc.extras : {}
     const logs = extras.habitLogs && typeof extras.habitLogs === 'object' ? { ...extras.habitLogs } : {}
-    const current = Array.isArray(logs[habitId]) ? logs[habitId] : []
-    const set = new Set(current)
-    if (set.has(day)) set.delete(day)
-    else set.add(day)
-    logs[habitId] = [...set].sort()
+    const raw = logs[habitId]
+    // 新版是「日期 -> 次数」；旧版数组日志先迁移为次数 1。
+    const daily = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw }
+      : Array.isArray(raw) ? Object.fromEntries(raw.filter((value) => typeof value === 'string').map((value) => [value, 1])) : {}
+    const habit = Array.isArray(extras.habits) ? extras.habits.find((item) => item && item.id === habitId) : null
+    const goal = Math.max(1, Math.min(Number(habit?.goal) || 1, 20))
+    const count = Math.floor(Number(daily[day]) || 0)
+    if (count >= goal) delete daily[day]
+    else daily[day] = count + 1
+    logs[habitId] = daily
     doc.extras = { ...extras, habitLogs: logs }
     doc.updatedAt = new Date().toISOString()
     saveDoc(doc)

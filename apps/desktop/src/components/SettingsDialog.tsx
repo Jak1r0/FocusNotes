@@ -45,6 +45,7 @@ import { WINDOW_BACKGROUNDS, WINDOW_BACKGROUND_GROUPS, type WindowBackgroundId }
 import { PALETTES, type PaletteId } from '../palettes'
 import { MOTION_OPTIONS, resolveMotion, type MotionMode } from '../motion'
 import type { WidgetPreset } from '@focusnotes/core'
+import { reorderWidget } from '@focusnotes/core'
 import { GiteePanel } from './GiteePanel'
 import { AiPanel } from './AiPanel'
 
@@ -102,6 +103,7 @@ interface SettingsDialogProps {
   onImportPersonal: () => void
   onOpenProfile: () => void
   onGiteeChanged?: () => void
+  onAiSaved?: () => void
   onReveal: () => void
   onClose: () => void
 }
@@ -575,11 +577,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 {WIDGET_KINDS.map(({ kind }) => {
                   const meta = WIDGET_LABELS[kind]
                   const active = props.widgets.includes(kind)
+                  const index = props.widgets.indexOf(kind)
                   return (
-                    <button key={kind} className={`widget-setting${active ? ' active' : ''}`} onClick={() => props.onWidgets(active ? props.widgets.filter((item) => item !== kind) : [...props.widgets, kind])}>
-                      <span className={`widget-setting-icon${active ? ' active' : ''}`}>{active ? <Check size={14} /> : '+'}</span>
-                      <span><strong>{meta.title}</strong><small>{meta.hint}</small></span>
-                    </button>
+                    <div key={kind} className={`widget-setting-row${active ? ' active' : ''}`}>
+                      <button className={`widget-setting${active ? ' active' : ''}`} onClick={() => props.onWidgets(active ? props.widgets.filter((item) => item !== kind) : [...props.widgets, kind])}>
+                        <span className={`widget-setting-icon${active ? ' active' : ''}`}>{active ? <Check size={14} /> : '+'}</span>
+                        <span><strong>{meta.title}</strong><small>{meta.hint}</small></span>
+                      </button>
+                      {active && <span className="widget-order-buttons">
+                        <button disabled={index <= 0} onClick={() => props.onWidgets(reorderWidget(props.widgets, kind, -1))} aria-label={`上移${meta.title}`} title="上移"><ArrowUp size={12} /></button>
+                        <button disabled={index < 0 || index >= props.widgets.length - 1} onClick={() => props.onWidgets(reorderWidget(props.widgets, kind, 1))} aria-label={`下移${meta.title}`} title="下移"><ArrowDown size={12} /></button>
+                      </span>}
+                    </div>
                   )
                 })}
               </div>
@@ -620,7 +629,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           {section === 'ai' && (
             <>
               <header className="settings-head"><h2>AI 助手</h2><p>接入 OpenAI 兼容大模型，助手即可理解自然语言。</p></header>
-              <AiPanel onPreferences={(patch) => props.onPreferences({ ui: { ...props.preferences.ui, ...patch } })} />
+              <AiPanel onSaved={() => props.onAiSaved?.()} onPreferences={(patch) => props.onPreferences({ ui: { ...props.preferences.ui, ...patch } })} />
             </>
           )}
         </section>

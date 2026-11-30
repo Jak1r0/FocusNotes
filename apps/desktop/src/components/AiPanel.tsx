@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Bot, Check, Eye, EyeOff, KeyRound, Link2 } from 'lucide-react'
+import { MODEL_PRESETS, resolveModelPreset, type ModelPreset } from '@focusnotes/core'
 
 interface AiPanelProps {
   onSaved?: () => void
@@ -21,6 +22,8 @@ export function AiPanel({ onSaved, onPreferences }: AiPanelProps) {
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [showKey, setShowKey] = useState(false)
+  const [provider, setProvider] = useState('custom')
+  const [customProvider, setCustomProvider] = useState<ModelPreset | null>(null)
   const [temperature, setTemperature] = useState(0.4)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -32,6 +35,9 @@ export function AiPanel({ onSaved, onPreferences }: AiPanelProps) {
       setEndpoint(value.endpoint)
       setModel(value.model)
       setTemperature(value.temperature)
+      const matched = MODEL_PRESETS.find((item) => item.id !== 'custom' && value.endpoint.startsWith(item.endpoint))
+      if (matched) setProvider(matched.id)
+      else { setProvider('custom'); setCustomProvider({ id: 'custom', label: '自定义', endpoint: value.endpoint, model: value.model, hint: '' }) }
     }).catch(() => setMessage('无法读取模型配置。'))
   }, [])
 
@@ -52,7 +58,19 @@ export function AiPanel({ onSaved, onPreferences }: AiPanelProps) {
   return (
     <div className="settings-section ai-panel">
       <div className="settings-section-title"><Bot size={15} /> AI 助手 · 大模型接口</div>
-      <p className="settings-hint">支持任何 OpenAI 兼容的 chat completions 接口（OpenAI、DeepSeek、通义等）。密钥使用系统加密存储，不会写进个人 JSON 或同步文件。</p>
+      <p className="settings-hint">选择服务商后自动填入接口与模型；自定义支持任何 OpenAI 兼容接口。密钥使用系统加密存储，不写入个人 JSON。</p>
+      <div className="model-presets" role="group" aria-label="服务商">
+        {MODEL_PRESETS.map((item) => (
+          <button key={item.id} type="button" className={`model-preset${provider === item.id ? ' active' : ''}`}
+            aria-pressed={provider === item.id} title={item.hint}
+            onClick={() => {
+              setProvider(item.id)
+              const preset = item.id === 'custom' && customProvider ? customProvider : item
+              setEndpoint(preset.endpoint)
+              setModel(preset.model)
+            }}>{item.label}</button>
+        ))}
+      </div>
       <label className="field-row">
         <span>接口地址</span>
         <input value={endpoint} onChange={(event) => setEndpoint(event.target.value)}

@@ -10,10 +10,6 @@ import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 /** 基类：四种尺寸共用同一套数据与刷新逻辑，只切换布局。 */
 open class FocusNotesWidgetProvider : AppWidgetProvider() {
@@ -42,6 +38,16 @@ open class FocusNotesWidgetProvider : AppWidgetProvider() {
 
         fun updatePrefs(context: Context, json: String) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PREFS, json).apply()
+            refreshAll(context)
+        }
+
+        /** 周期任务一次写入三项数据，避免连续触发三次全量重绘。 */
+        fun updateAll(context: Context, todos: String, habits: String, prefs: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_TODOS, todos)
+                .putString(KEY_HABITS, habits)
+                .putString(KEY_PREFS, prefs)
+                .apply()
             refreshAll(context)
         }
 
@@ -102,7 +108,7 @@ open class FocusNotesWidgetProvider : AppWidgetProvider() {
                     views.setInt(R.id.widget_root, "setBackgroundResource", if (dark) R.drawable.widget_background_dark else R.drawable.widget_background)
                     val first = if (todos.length() > 0) todos.getJSONObject(0) else null
                     views.setTextViewText(R.id.widget_row_title, first?.optString("title", "今天没有待办") ?: "今天没有待办")
-                    views.setTextViewText(R.id.widget_row_due, if (first != null) formatDue(first.optString("dueAt")) else "保持从容")
+                    views.setTextViewText(R.id.widget_row_due, if (first != null) WidgetFormatter.formatDue(first.optString("dueAt")) else "保持从容")
                     views.setTextColor(R.id.widget_row_title, textColor)
                     views.setTextColor(R.id.widget_row_due, subColor)
                     views.setTextViewTextSize(R.id.widget_row_title, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * scale)
@@ -174,7 +180,7 @@ open class FocusNotesWidgetProvider : AppWidgetProvider() {
                 val todo = todos.getJSONObject(index)
                 views.setViewVisibility(rows[index], View.VISIBLE)
                 views.setTextViewText(titles[index], todo.getString("title"))
-                views.setTextViewText(dues[index], formatDue(todo.optString("dueAt")))
+                views.setTextViewText(dues[index], WidgetFormatter.formatDue(todo.optString("dueAt")))
                 views.setTextColor(dots[index], Color.parseColor(todo.optString("color", "#8e8d93")))
             }
             val habitRows = listOf(R.id.widget_habit_row_1, R.id.widget_habit_row_2, R.id.widget_habit_row_3)
@@ -199,17 +205,35 @@ open class FocusNotesWidgetProvider : AppWidgetProvider() {
                 })
                 views.setTextColor(habitStatuses[index], if (done) Color.parseColor("#30a46c") else if (scheduled) color else subColor)
             }
+            val countdownRows = listOf(
+                Triple(R.id.widget_countdown_row_1, R.id.widget_countdown_days_1, R.id.widget_countdown_title_1),
+                Triple(R.id.widget_countdown_row_2, R.id.widget_countdown_days_2, R.id.widget_countdown_title_2),
+            )
+            val anniversaries = WidgetFormatter.upcomingAnniversaries(
+                (0 until todos.length()).mapNotNull { index -> todos.optJSONObject(index) }.map { todo ->
+                    val tags = (0 until (todo.optJSONArray("tags")?.length() ?: 0)).mapNotNull { todo.optJSONArray("tags")?.optString(it) }
+                    WidgetFormatter.AnniversaryInput(
+                        todo.optString("title"), todo.optString("dueAt"), tags,
+                        todo.optBoolean("completed"), todo.optBoolean("deleted"),
+                    )
+                },
+                System.currentTimeMillis(),
+            )
+            countdownRows.forEach { (row, days, title) -> views.setViewVisibility(row, View.GONE) }
+            views.setViewVisibility(R.id.widget_countdown_empty, if (anniversaries.isEmpty()) View.VISIBLE else View.GONE)
+            views.setTextColor(R.id.widget_countdown_heading, textColor)
+            views.setTextColor(R.id.widget_countdown_empty, subColor)
+            for (index in anniversaries.indices) {
+                val (row, days, title) = countdownRows[index]
+                views.setViewVisibility(row, View.VISIBLE)
+                views.setTextViewText(days, anniversaries[index].text)
+                views.setTextViewText(title, anniversaries[index].title)
+                views.setTextColor(days, Color.parseColor("#ff9f0a"))
+                views.setTextColor(title, textColor)
+            }
             manager.updateAppWidget(id, views)
         }
 
-        private fun formatDue(iso: String): String {
-            if (iso.isBlank()) return "无截止时间"
-            return try {
-                val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                val date = parser.parse(iso) ?: Date()
-                SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA).format(date)
-            } catch (_: Exception) { "截止时间待确认" }
-        }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {

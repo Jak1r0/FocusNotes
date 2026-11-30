@@ -25,6 +25,9 @@ interface TaskListViewProps {
   onPurge?: (id: string) => void
   onPurgeAll?: () => void
   onNewTask: () => void
+  recognition: 'local' | 'ai'
+  onRecognition: (mode: 'local' | 'ai') => void
+  aiReady: boolean
 }
 
 function dayDiff(iso: string | null): number {
@@ -57,6 +60,9 @@ export function TaskListView({
   onPurge,
   onPurgeAll,
   onNewTask,
+  recognition,
+  onRecognition,
+  aiReady,
 }: TaskListViewProps) {
   const [showCompleted, setShowCompleted] = useState(!today)
   const upcoming = countdown.filter((todo) => !todo.completed && todo.dueAt && !todo.deleted).slice(0, 4)
@@ -73,7 +79,8 @@ export function TaskListView({
       {showQuickAdd && (
         <div className={today ? 'today-composer' : undefined}>
           <QuickAdd lists={lists} defaultListId={defaultListId} defaultDueAt={defaultDueAt}
-            placeholder={today ? '添加今天的任务' : undefined} onAdd={onAdd} />
+            placeholder={today ? '添加今天的任务' : undefined} onAdd={onAdd}
+            recognition={recognition} onRecognition={onRecognition} aiReady={aiReady} />
         </div>
       )}
 

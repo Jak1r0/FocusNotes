@@ -13,7 +13,7 @@ import { DueField } from './DueField'
 
 const parser = new HybridSmartParser()
 
-export function SmartComposer({ onAdd, preferences }: { onAdd(draft: TodoDraft): Promise<void>; preferences: WorkspacePreferences }) {
+export function SmartComposer({ onAdd, preferences, onRecognition }: { onAdd(draft: TodoDraft): Promise<void>; preferences: WorkspacePreferences; onRecognition(mode: 'local' | 'ai'): void }) {
   const [input, setInput] = useState('')
   const [preview, setPreview] = useState<ParsedTodoDraft | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,7 +25,8 @@ export function SmartComposer({ onAdd, preferences }: { onAdd(draft: TodoDraft):
     if (!input.trim()) { setError('请输入待办内容。'); return }
     setBusy(true); setError('')
     try {
-      const config = await loadMobileAiConfig(preferences.ui).catch(() => null)
+      const mode = preferences.ui.taskRecognition
+      const config = mode === 'ai' ? await loadMobileAiConfig(preferences.ui).catch(() => null) : null
       const aiResult = config ? await recognizeWithAi(config, input).catch(() => null) : null
       setPreview(aiResult ?? await parser.parse(input))
     }
@@ -42,7 +43,13 @@ export function SmartComposer({ onAdd, preferences }: { onAdd(draft: TodoDraft):
   }
 
   return <View style={styles.card}>
-    <View style={styles.labelRow}><Sparkles size={15} color="#0071e3" /><Text style={styles.label}>智能创建</Text><Text style={styles.badge}>{aiReady ? '大模型识别' : '本地识别'}</Text></View>
+    <View style={styles.labelRow}>
+      <Sparkles size={15} color="#0071e3" /><Text style={styles.label}>智能创建</Text>
+      <View style={styles.modeRow}>
+        <Pressable style={[styles.modeChip, preferences.ui.taskRecognition === 'local' && styles.modeChipActive]} onPress={() => onRecognition('local')}><Text style={[styles.modeText, preferences.ui.taskRecognition === 'local' && styles.modeTextActive]}>本地</Text></Pressable>
+        <Pressable style={[styles.modeChip, preferences.ui.taskRecognition === 'ai' && styles.modeChipActive, !aiReady && styles.modeChipDisabled]} onPress={() => aiReady && onRecognition('ai')}><Text style={[styles.modeText, preferences.ui.taskRecognition === 'ai' && styles.modeTextActive]}>AI</Text></Pressable>
+      </View>
+    </View>
     <View style={styles.inputRow}>
       <TextInput style={styles.input} value={input} onChangeText={(value) => { setInput(value); setError('') }} placeholder="例如：明天下午3点提交重要报告" placeholderTextColor="#8e8d93" multiline />
       <Pressable style={styles.send} onPress={() => void recognize()} disabled={busy} accessibilityLabel="智能识别">{busy ? <ActivityIndicator color="#fff" size="small" /> : <ArrowUp size={21} color="#fff" />}</Pressable>
@@ -63,6 +70,12 @@ export function SmartComposer({ onAdd, preferences }: { onAdd(draft: TodoDraft):
 }
 
 const styles = StyleSheet.create({
+  modeRow: { marginLeft: 'auto', flexDirection: 'row', gap: 4 },
+  modeChip: { minWidth: 36, minHeight: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 13, backgroundColor: '#f5f5f7' },
+  modeChipActive: { backgroundColor: '#0071e3' },
+  modeChipDisabled: { opacity: .4 },
+  modeText: { color: '#6e6e73', fontSize: 11, fontWeight: '600' },
+  modeTextActive: { color: '#fff' },
   card: { padding: 16, borderRadius: 14, backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: .05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { color: '#424245', fontSize: 13, fontWeight: '600' },

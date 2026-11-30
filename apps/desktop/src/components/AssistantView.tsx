@@ -2,19 +2,23 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, CheckCircle2, MessageSquarePlus, Settings2, Sparkles, Wand2 } from 'lucide-react'
 import {
   assistantTaskContext,
-  HybridSmartParser,
   dateKey,
+  resolveAssistantStatus,
   isOverdue,
   type TodoDraft,
   type TodoItem,
 } from '@focusnotes/core'
 import type { ViewId } from '../navigation'
+import { parseTodoInput } from '../recognition'
 
 interface AssistantViewProps {
   tasks: TodoItem[]
   onAddTask: (draft: TodoDraft) => void
   onNavigate: (view: ViewId) => void
   onOpenSettings: () => void
+  recognition: 'local' | 'ai'
+  aiReady: boolean
+  aiStatus?: { model: string; encrypted: boolean } | null
 }
 
 interface Message {
@@ -23,15 +27,6 @@ interface Message {
   text: string
   action?: { label: string; view: ViewId }
 }
-
-interface AiStatus {
-  endpoint: string
-  model: string
-  hasKey: boolean
-  encrypted: boolean
-}
-
-const parser = new HybridSmartParser()
 
 const SUGGESTIONS = [
   '今天还有什么没做？',
@@ -42,7 +37,7 @@ const SUGGESTIONS = [
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
-export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: AssistantViewProps) {
+export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings, recognition, aiReady, aiStatus }: AssistantViewProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: uid(),
@@ -52,7 +47,6 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: 
   ])
   const [input, setInput] = useState('')
   const [typing, setTyping] = useState(false)
-  const [ai, setAi] = useState<AiStatus | null>(null)
   const composing = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -60,13 +54,10 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: 
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
   }, [messages, typing])
 
-  useEffect(() => {
-    void window.focusDesktop?.ai?.get?.().then((status) => setAi(status ?? null)).catch(() => setAi(null))
-  }, [])
-
   const open = tasks.filter((todo) => !todo.deleted && !todo.completed)
   const today = dateKey(new Date())
-  const localEnabled = Boolean(ai?.endpoint && ai.model && ai.hasKey)
+  const status = resolveAssistantStatus(aiReady ? aiStatus : null, aiReady)
+  const localEnabled = status.ready
 
   const localAnswer = async (text: string): Promise<{ reply: string; action?: Message['action'] }> => {
     const raw = text.trim()
@@ -75,7 +66,7 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: 
       .replace(/^(添加任务|新建任务|记一下|提醒我)[:：,，\s]*/u, '')
 
     if (/添加|新建|记一下|提醒我/.test(raw)) {
-      const parsed = await parser.parse(command)
+      const parsed = await parseTodoInput(command, recognition)
       if (parsed.title.trim()) {
         onAddTask({
           title: parsed.title,
@@ -171,7 +162,7 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: 
           <span className="assistant-avatar"><Bot size={18} /></span>
           <div>
             <strong>FocusNotes 助手</strong>
-            <small>{localEnabled ? `${ai!.model} · 大模型已接入` : '本地规则 · 可接入大模型'}</small>
+            <small>{status.label}</small>
           </div>
         </div>
         <button className="ghost-button wide" onClick={() => setMessages([{ id: uid(), role: 'assistant', text: '新会话开始了。今天想先做点什么？' }])}>
@@ -184,7 +175,7 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings }: 
         {localEnabled ? (
           <div className="assistant-tip">
             <Sparkles size={13} />
-            <p>已接入 OpenAI 兼容模型{ai!.encrypted ? '，密钥加密保存在本机。' : '。'}</p>
+            <p>{status.tip}</p>
           </div>
         ) : (
           <button className="assistant-tip assistant-tip-button" onClick={onOpenSettings}
