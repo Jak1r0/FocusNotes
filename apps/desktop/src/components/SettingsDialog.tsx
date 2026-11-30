@@ -49,6 +49,7 @@ import { GiteePanel } from './GiteePanel'
 import { AiPanel } from './AiPanel'
 
 interface SettingsDialogProps {
+  initialSection?: Section
   theme: ThemeMode
   palette: PaletteId
   dark: boolean
@@ -174,7 +175,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Palette }[] = [
 ]
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const [section, setSection] = useState<Section>('appearance')
+  const [section, setSection] = useState<Section>(props.initialSection ?? 'appearance')
   const [glassControlsOpen, setGlassControlsOpen] = useState(false)
   const [presetName, setPresetName] = useState('')
   const glassControlsId = useId()
@@ -335,9 +336,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </div>
               <div className="settings-group">
                 <label className="settings-row">
-                  <span><strong>玻璃背景</strong><small>系统下层/桌面图像，或自定义图片</small></span>
+                  <span><strong>玻璃背景</strong><small>使用主题底色或自定义图片</small></span>
                   <select value={props.glassBackground} onChange={(event) => props.onGlassBackground(event.target.value as 'system' | 'image')}>
-                    <option value="system">系统下层模糊</option>
+                    <option value="system">主题底色</option>
                     <option value="image">自定义图片</option>
                   </select>
                 </label>

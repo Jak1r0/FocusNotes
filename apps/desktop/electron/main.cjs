@@ -254,7 +254,7 @@ function checkReminders() {
 
 /* ── 深色模式：跟随系统 / 日出日落（OpenWeatherMap）───────── */
 
-const OWM_KEY = '9102f8cf2ecd4342f714693aae47bddb'
+const OWM_KEY = process.env.FOCUSNOTES_OPENWEATHER_API_KEY?.trim()
 const SUN_REFRESH_MS = 30 * 60 * 1000
 const theme = { mode: 'system', resolved: null, city: '', sun: null }
 let sunTimer = null
@@ -322,13 +322,28 @@ function stopSunSchedule() {
 function startSunSchedule() {
   stopSunSchedule()
   const cached = readJson(sunCachePath(), null)
-  if (cached && Number.isFinite(Number(cached.sunrise)) && Number.isFinite(Number(cached.sunset))) {
+  theme.sun = null
+  if (cached && Number.isFinite(Number(cached.sunrise)) && Number.isFinite(Number(cached.sunset))
+    && localDay(new Date(Number(cached.sunrise))) === localDay(new Date())) {
     theme.city = String(cached.city || '')
     theme.sun = { sunrise: Number(cached.sunrise), sunset: Number(cached.sunset) }
     evaluateSun()
   }
-  refreshSun().then(() => evaluateSun()).catch(() => { if (!theme.sun) pushTheme(true) })
+  if (!OWM_KEY && !theme.sun) {
+    pushTheme(true)
+    return
+  }
+  if (OWM_KEY) refreshSun().then(() => evaluateSun()).catch(() => { if (!theme.sun) pushTheme(true) })
   sunTimer = setInterval(() => {
+    if (!OWM_KEY) {
+      if (localDay(new Date(theme.sun.sunrise)) === localDay(new Date())) evaluateSun()
+      else {
+        theme.sun = null
+        pushTheme(true)
+        stopSunSchedule()
+      }
+      return
+    }
     const task = Date.now() - sunFetchedAt > SUN_REFRESH_MS
       ? refreshSun().then(() => evaluateSun())
       : Promise.resolve(evaluateSun())
@@ -360,6 +375,10 @@ function hideToTray(withHint) {
 
 const FULL_WINDOW = { width: 1180, height: 800 }
 const MINI_WINDOW = { width: 340, height: 520 }
+// Match the renderer's .app-shell and .widget-window border radii in CSS pixels.
+const MAIN_CORNER_RADIUS = 16
+const WIDGET_CORNER_RADIUS = 12
+const roundedWindowShapes = new WeakMap()
 
 /** 大屏保持 1180×800，小屏按工作区收缩，避免窗口超出屏幕。 */
 function fullBounds() {
@@ -379,7 +398,7 @@ function createWindow() {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    backgroundMaterial: 'acrylic',
+    backgroundMaterial: 'none',
     alwaysOnTop: true,
     resizable: true,
     show: false,
@@ -391,6 +410,7 @@ function createWindow() {
     },
   })
 
+  trackRoundedWindow(mainWindow, MAIN_CORNER_RADIUS)
   if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
   else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
 
@@ -444,43 +464,47 @@ function isAnniversaryMain(todo) {
 function widgetData(doc = activeDoc()) {
   const todos = (doc.todos || []).filter((todo) => todo && !todo.deleted)
   const taskTodos = todos.filter((todo) => !isAnniversaryMain(todo))
-  const open = taskTodos.filter((todo) => !todo.completed).sort((a, b) => {
-    const left = a.dueAt ? Date.parse(a.dueAt) : Number.POSITIVE_INFINITY
-    const right = b.dueAt ? Date.parse(b.dueAt) : Number.POSITIVE_INFINITY
-    return left - right
-  })
+  const open = taskTodos.filter((todo) => !todo.completed)
+    .map((todo) => ({ todo, dueTime: todo.dueAt ? Date.parse(todo.dueAt) : Number.POSITIVE_INFINITY }))
+    .sort((a, b) => a.dueTime - b.dueTime)
   const extras = doc.extras && typeof doc.extras === 'object' ? doc.extras : {}
   const fontFamily = FONT_FAMILIES[extras.preferences?.font] || FONT_FAMILIES.system
   const material = extras.preferences?.widget?.material === 'classic' ? 'classic' : 'liquid'
   const now = new Date()
+  const today = localDay(now)
+  const displayItems = (items) => items.slice(0, 12).map(({ todo, dueTime }) => ({
+    id: todo.id,
+    title: todo.title,
+    dueAt: todo.dueAt || null,
+    important: Boolean(todo.important),
+    urgent: Boolean(todo.urgent),
+    tags: Array.isArray(todo.tags) ? todo.tags : [],
+    overdue: dueTime < +now,
+  }))
   const agendaCounts = Object.fromEntries(Array.from({ length: 4 }, (_, offset) => {
     const day = new Date(now)
     day.setDate(day.getDate() + offset)
     return [localDay(day), 0]
   }))
   const quadrantCounts = { 'important-urgent': 0, 'important-not-urgent': 0, 'not-important-urgent': 0, 'not-important-not-urgent': 0 }
-  for (const todo of open) {
+  const todayItems = []
+  for (const entry of open) {
+    const { todo } = entry
     const quadrant = `${todo.important ? 'important' : 'not-important'}-${todo.urgent ? 'urgent' : 'not-urgent'}`
     quadrantCounts[quadrant]++
     if (!todo.dueAt) continue
     const day = localDay(new Date(todo.dueAt))
     if (Object.hasOwn(agendaCounts, day)) agendaCounts[day]++
+    if (day === today && todayItems.length < 12) todayItems.push(entry)
   }
   const completion = todayCompletionMain({ todos: taskTodos, extras, now })
   return {
-    today: localDay(now),
+    today,
     appearance: { ...widgetPrefs, fontFamily, material },
     agendaCounts,
     quadrantCounts,
-    items: open.slice(0, 12).map((todo) => ({
-      id: todo.id,
-      title: todo.title,
-      dueAt: todo.dueAt || null,
-      important: Boolean(todo.important),
-      urgent: Boolean(todo.urgent),
-      tags: Array.isArray(todo.tags) ? todo.tags : [],
-      overdue: Boolean(todo.dueAt && Date.parse(todo.dueAt) < +now),
-    })),
+    items: displayItems(open),
+    todayItems: displayItems(todayItems),
     widgets: Array.isArray(extras.widgets) ? extras.widgets : ['tasks'],
     habits: Array.isArray(extras.habits) ? extras.habits : [],
     habitLogs: extras.habitLogs && typeof extras.habitLogs === 'object' ? extras.habitLogs : {},
@@ -497,14 +521,14 @@ function pushWidgetData(doc) {
   if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.webContents.send('widget:data', widgetData(doc))
 }
 
-function notifyWorkspaceChanged() {
+function notifyWorkspaceChanged(doc) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('workspace:changed')
-  pushWidgetData()
+  pushWidgetData(doc)
 }
 
 /* 字体方案（与 core 的 FONT_OPTIONS 保持一致） */
 const FONT_FAMILIES = {
-  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif',
+  system: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
   'source-han-sans': '"Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", sans-serif',
   'source-han-serif': '"Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "SimSun", serif',
   pingfang: '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
@@ -737,6 +761,8 @@ function foregroundRect() {
   })
 }
 
+let snapProbePending = false
+
 async function applySnap() {
   if (!widgetWindow || widgetWindow.isDestroyed() || widgetPrefs.snap === 'none' || widgetDisplayMode === 'desktop') return
   const window = widgetWindow
@@ -749,8 +775,14 @@ async function applySnap() {
   let foreground = null
 
   if (snap === 'follow-app') {
-    foreground = await foregroundRect()
-    if (window !== widgetWindow || window.isDestroyed() || widgetPrefs.snap !== snap || widgetDisplayMode === 'desktop') return
+    if (!window.isVisible() || snapProbePending) return
+    snapProbePending = true
+    try {
+      foreground = await foregroundRect()
+    } finally {
+      snapProbePending = false
+    }
+    if (window !== widgetWindow || window.isDestroyed() || !window.isVisible() || widgetPrefs.snap !== snap || widgetDisplayMode === 'desktop') return
   }
 
   // At fractional Windows display scales, feeding getSize() back into setBounds can grow the window.
@@ -762,16 +794,23 @@ async function applySnap() {
     if (['top-right', 'top', 'bottom-right', 'follow-app'].includes(snap)) x = area.x + area.width - width - gap
     if (snap === 'bottom-left' || snap === 'bottom-right') y = area.y + area.height - height - gap
   }
-  window.setBounds({ x: Math.round(x), y: Math.round(y), width, height })
+  x = Math.round(x)
+  y = Math.round(y)
+  if (snap === 'follow-app') {
+    const current = window.getBounds()
+    if (current.x === x && current.y === y) return
+  }
+  window.setBounds({ x, y, width, height })
 }
 
 function startSnapTimer() {
   clearInterval(snapTimer)
-  snapTimer = widgetPrefs.snap === 'follow-app' && widgetDisplayMode !== 'desktop' ? setInterval(() => void applySnap(), 1200) : null
+  const shouldFollow = widgetPrefs.snap === 'follow-app' && widgetDisplayMode !== 'desktop'
+    && widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible()
+  snapTimer = shouldFollow ? setInterval(() => void applySnap(), 1200) : null
 }
 
-function widgetShape(width, height) {
-  const radius = 12 // Keep in sync with the renderer's .widget-window radius.
+function roundedWindowShape(width, height, radius) {
   const rects = [{ x: 0, y: radius, width, height: height - 2 * radius }]
   for (let y = 0; y < radius; y++) {
     // Round outwards so the native region keeps the CSS antialiased edge.
@@ -780,6 +819,26 @@ function widgetShape(width, height) {
     rects.push(row, { ...row, y: height - 1 - y })
   }
   return rects
+}
+
+function trackRoundedWindow(window, cssRadius) {
+  if (process.platform !== 'win32') return
+  let lastShape = ''
+  const update = () => {
+    const bounds = window.getBounds()
+    const { width, height } = bounds
+    const { scaleFactor } = screen.getDisplayMatching(bounds)
+    const radius = Math.min(Math.round(cssRadius * window.webContents.getZoomFactor()), Math.floor(Math.min(width, height) / 2))
+    if (radius < 1) return
+    const shape = `${width}:${height}:${scaleFactor}:${radius}`
+    if (lastShape === shape) return
+    window.setShape(roundedWindowShape(width, height, radius))
+    lastShape = shape
+  }
+  roundedWindowShapes.set(window, update)
+  update()
+  window.on('resize', update)
+  window.on('move', update)
 }
 
 function createWidgetWindow() {
@@ -807,22 +866,7 @@ function createWidgetWindow() {
       sandbox: true,
     },
   })
-  if (process.platform === 'win32') {
-    const window = widgetWindow
-    let lastShape = ''
-    const updateShape = () => {
-      const bounds = window.getBounds()
-      const { width, height } = bounds
-      const { scaleFactor } = screen.getDisplayMatching(bounds)
-      const shape = `${width}:${height}:${scaleFactor}`
-      if (lastShape === shape) return
-      lastShape = shape
-      window.setShape(widgetShape(width, height))
-    }
-    updateShape()
-    window.on('resize', updateShape)
-    window.on('move', updateShape)
-  }
+  trackRoundedWindow(widgetWindow, WIDGET_CORNER_RADIUS)
   if (process.env.VITE_DEV_SERVER_URL) widgetWindow.loadURL(new URL('widget.html', process.env.VITE_DEV_SERVER_URL).href)
   else widgetWindow.loadFile(path.join(__dirname, '../dist/widget.html'))
   widgetWindow.setSkipTaskbar(true)
@@ -838,6 +882,11 @@ function createWidgetWindow() {
     }
     if (widgetShouldShow) widgetWindow.showInactive()
   })
+  widgetWindow.on('show', () => {
+    startSnapTimer()
+    if (snapTimer) void applySnap()
+  })
+  widgetWindow.on('hide', startSnapTimer)
   widgetWindow.on('will-resize', (_event, { width, height }) => { widgetSize = { width, height } })
   widgetWindow.on('moved', () => scheduleRememberWidgetBounds(widgetWindow))
   widgetWindow.on('resized', () => scheduleRememberWidgetBounds(widgetWindow))
@@ -845,6 +894,7 @@ function createWidgetWindow() {
     stopDesktopWatch()
     widgetWindow = null
     widgetDisplayMode = 'normal'
+    startSnapTimer()
   })
 }
 
@@ -905,17 +955,6 @@ function registerIpc() {
   ipcMain.handle('background:set-mode', (event, mode) => {
     if (event.sender !== mainWindow?.webContents) return { ok: false }
     return setBackgroundMode(mode)
-  })
-  ipcMain.on('window:set-background-material', (event, material) => {
-    if (event.sender !== mainWindow?.webContents) return
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    try {
-      if (typeof mainWindow.setBackgroundMaterial === 'function') {
-        mainWindow.setBackgroundMaterial(material === 'acrylic' ? 'acrylic' : 'none')
-      }
-    } catch {
-      // 非 Windows 或不支持系统材质的桌面环境忽略。
-    }
   })
   ipcMain.on('window:minimize', () => hideToTray(true))
   ipcMain.on('window:close', () => hideToTray(false))
@@ -981,7 +1020,7 @@ function registerIpc() {
       doc.todos = parsed
       doc.updatedAt = new Date().toISOString()
       saveDoc(doc)
-      notifyWorkspaceChanged()
+      notifyWorkspaceChanged(doc)
       return { ok: true, count: doc.todos.length }
     } catch (reason) {
       return { ok: false, error: reason instanceof Error ? reason.message : '写入档案失败。' }
@@ -1033,6 +1072,22 @@ function registerIpc() {
 
   ipcMain.handle('widget:read', () => widgetData())
 
+  ipcMain.on('widget:command', (event, command) => {
+    if (event.sender !== widgetWindow?.webContents || !['sync', 'settings', 'toggle-lock'].includes(command)) return
+    if (command === 'settings') showWindow()
+    const target = mainWindow?.webContents
+    if (!target || target.isDestroyed()) return
+    const send = () => { if (!target.isDestroyed()) target.send('widget:command', command) }
+    if (target.isLoading()) target.once('did-finish-load', send)
+    else send()
+  })
+
+  ipcMain.on('widget:sync-status', (event, message) => {
+    if (event.sender === mainWindow?.webContents && typeof message === 'string' && !widgetWindow?.isDestroyed()) {
+      widgetWindow?.webContents.send('widget:sync-status', message)
+    }
+  })
+
   ipcMain.on('widget:open-main', (_event, view) => {
     showWindow()
     if (view) {
@@ -1058,7 +1113,7 @@ function registerIpc() {
     todo.updatedAt = new Date().toISOString()
     todo.revision = (Number(todo.revision) || 1) + 1
     saveDoc(doc)
-    notifyWorkspaceChanged()
+    notifyWorkspaceChanged(doc)
     return { ok: true }
   })
 
@@ -1095,24 +1150,26 @@ function registerIpc() {
     doc.extras = { ...extras, habitLogs: logs }
     doc.updatedAt = new Date().toISOString()
     saveDoc(doc)
-    notifyWorkspaceChanged()
+    notifyWorkspaceChanged(doc)
     return { ok: true }
   })
 
-  ipcMain.handle('widget:add', (_event, title) => {
+  ipcMain.handle('widget:add', (_event, title, todayOnly) => {
     const clean = String(title || '').trim().slice(0, 200)
     if (!clean) return { ok: false, error: '请输入任务内容。' }
     const doc = activeDoc()
-    const now = new Date().toISOString()
+    const localNow = new Date()
+    const now = localNow.toISOString()
+    localNow.setHours(23, 59, 59, 999)
     const todo = {
-      id: randomUUID(), title: clean, notes: '', dueAt: null,
+      id: randomUUID(), title: clean, notes: '', dueAt: todayOnly === true ? localNow.toISOString() : null,
       important: false, urgent: false, completed: false, completedAt: null,
       listId: 'inbox', tags: [], createdAt: now, updatedAt: now, revision: 1, deleted: false,
     }
     doc.todos = [...(doc.todos || []), todo]
     doc.updatedAt = now
     saveDoc(doc)
-    notifyWorkspaceChanged()
+    notifyWorkspaceChanged(doc)
     return { ok: true, id: todo.id }
   })
 
@@ -1132,7 +1189,7 @@ function registerIpc() {
     const doc = docs.find((item) => item.id === id)
   if (!doc) return { ok: false, error: '记录档案不存在。' }
   setActive(doc.id)
-  notifyWorkspaceChanged()
+  notifyWorkspaceChanged(doc)
   return { ok: true, ...payload() }
 })
 
@@ -1357,7 +1414,7 @@ function registerIpc() {
       doc.extras = extras
       doc.updatedAt = new Date().toISOString()
       saveDoc(doc)
-      notifyWorkspaceChanged()
+      notifyWorkspaceChanged(doc)
       return { ok: true, message: '个人数据已导入，设置与小部件偏好已恢复。' }
     } catch {
       return { ok: false, message: '文件无法解析，请选择 FocusNotes 导出的数据文件。' }
@@ -1436,10 +1493,13 @@ ipcMain.handle('ai:chat', async (_event, payload) => {
 
 ipcMain.handle('app:version', () => app.getVersion())
 
-ipcMain.handle('ui:set-zoom', (_event, value) => {
+ipcMain.handle('ui:set-zoom', (event, value) => {
   const zoom = Math.min(1.4, Math.max(0.8, Number(value) || 1))
-  const target = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
-  if (target && !target.isDestroyed()) target.webContents.setZoomFactor(zoom)
+  const target = BrowserWindow.fromWebContents(event.sender)
+  if (target && !target.isDestroyed()) {
+    target.webContents.setZoomFactor(zoom)
+    roundedWindowShapes.get(target)?.()
+  }
   return zoom
 })
 

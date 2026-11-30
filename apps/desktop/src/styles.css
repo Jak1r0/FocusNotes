@@ -191,6 +191,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 }
 
 .app-shell.effect-liquid :is(.workspace, .topbar) { background: transparent; }
+.app-shell.effect-liquid.has-theme-background { background-color: var(--page); }
 
 :root[data-theme='dark'] .app-shell.effect-liquid {
   --shell-rim: calc(5% + 14% * var(--liquid-strength, .5));
@@ -259,7 +260,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .app-shell.has-window-artwork .topbar {
   background: color-mix(in srgb, var(--page) 66%, transparent);
 }
-.app-shell.has-window-artwork .today-composer {
+.app-shell.effect-solid.has-window-artwork .today-composer {
   border-radius: var(--radius-lg);
   background: linear-gradient(180deg, color-mix(in srgb, var(--page) 55%, transparent), transparent);
   box-shadow: none;
@@ -836,7 +837,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   border: 0;
   background: transparent;
 }
-.task-title { all: unset; display: block; max-width: 100%; overflow: hidden; color: var(--text); font-family: "Segoe UI", "Microsoft JhengHei", "SimSun", sans-serif; font-size: 12.5px; font-weight: 500; line-height: 1.45; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.task-title { all: unset; display: block; max-width: 100%; overflow: hidden; color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.45; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .task-main:hover .task-title { color: var(--accent); }
 .task-notes { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.45; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; color: var(--faint); font-size: 10px; }
@@ -852,6 +853,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .task-deleted-mark { flex: 0 0 auto; padding: 2px 6px; color: var(--danger); font-size: 9.5px; border-radius: 4px; background: var(--danger-soft); }
 .completed-section { padding-top: 2px; border-top: 1px solid var(--border-soft); }
 
+.task-view .quick-add-field input, .task-view .section-heading, .task-view .task-title { font-size: 14px; }
+.task-view .section-heading small, .task-view .task-meta, .task-view .task-list-name, .task-view .task-notes { font-size: 12px; }
+
 /* Today keeps the capture field in reach and gives due work the most space. */
 .today-composer {
   position: sticky;
@@ -859,20 +863,19 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   z-index: 1;
   margin-bottom: 20px;
   padding-bottom: 10px;
+}
+.app-shell.effect-solid .today-composer {
   background: var(--page);
   box-shadow: 0 -24px var(--page);
 }
 .today-composer .quick-add { margin-bottom: 0; }
 .today-composer .quick-add-field { min-height: 52px; }
-.today-composer input { font-size: 14px; }
 .today-composer input::placeholder { color: var(--muted); }
-.today-tasks .section-heading { min-height: 34px; font-size: 14px; }
-.today-tasks .section-heading small { color: var(--muted); font-size: 12px; }
+.today-tasks .section-heading { min-height: 34px; }
+.today-tasks .section-heading small { color: var(--muted); }
 .today-task-group + .today-task-group { margin-top: 15px; }
 .today-group-title { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .today-group-title.overdue { color: var(--danger); }
-.today-tasks .task-title { font-family: inherit; font-size: 14px; }
-.today-tasks .task-meta, .today-tasks .task-list-name, .today-tasks .task-notes { font-size: 12px; }
 .today-tasks .task-meta { color: var(--muted); }
 .today-tasks .empty-state { min-height: 124px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .today-tasks .empty-state h3 { margin: 0; }

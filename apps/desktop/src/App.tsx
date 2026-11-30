@@ -27,7 +27,7 @@ import { QuadrantView } from './components/QuadrantView'
 import { CalendarView } from './components/CalendarView'
 import { AssistantView } from './components/AssistantView'
 import { WidgetView } from './components/WidgetView'
-import { applyPalette, resolvePalette } from './palettes'
+import { applyPalette, palettePageColor, resolvePalette } from './palettes'
 import { resolveMotion } from './motion'
 
 import { SearchDialog } from './components/SearchDialog'
@@ -79,7 +79,8 @@ export default function App() {
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [deleting, setDeleting] = useState<TodoItem | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsPage, setSettingsPage] = useState<'appearance' | 'widgets' | 'ai' | null>(null)
+  const [widgetSettingsRequest, setWidgetSettingsRequest] = useState(0)
   const [profilesOpen, setProfilesOpen] = useState(false)
   const [error, setError] = useState('')
   const [compactWorkspace, setCompactWorkspace] = useState(() => window.matchMedia('(max-width: 940px)').matches)
@@ -316,10 +317,8 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem('focusnotes.glassBackground', glassBackground)
     if (!ws.ready || hydratedUi !== ws.extras.preferences.ui) return
-    const material = windowEffect !== 'solid' && windowBackgroundId === 'default' && glassBackground === 'system' ? 'acrylic' : 'none'
-    window.focusDesktop?.setBackgroundMaterial(material)
     void window.focusDesktop?.background.setMode(glassBackground)
-  }, [glassBackground, windowEffect, windowBackgroundId, ws.ready, ws.extras.preferences.ui, hydratedUi])
+  }, [glassBackground, ws.ready, ws.extras.preferences.ui, hydratedUi])
   const pickGlassBackground = useCallback(async () => {
     setBackgroundBusy(true)
     setBackgroundError('')
@@ -656,7 +655,7 @@ export default function App() {
   } else if (view === 'assistant') {
     title = 'AI 助手'
     subtitle = '本地运行，数据不出设备'
-    content = <AssistantView tasks={active} onAddTask={(draft) => void run(ws.addTask(draft))} onNavigate={setView} onOpenSettings={() => setSettingsOpen(true)} />
+    content = <AssistantView tasks={active} onAddTask={(draft) => void run(ws.addTask(draft))} onNavigate={setView} onOpenSettings={() => setSettingsPage('ai')} />
   } else if (view === 'widgets') {
     title = '概览'
     subtitle = '一屏看到今天'
@@ -697,20 +696,57 @@ export default function App() {
 
   const [giteeReady, setGiteeReady] = useState(0)
   const [cloudTarget, setCloudTarget] = useState<{ profileId: string; config: GiteeConfig } | null>(null)
+  const widgetSyncRequested = useRef<{ profileId: string; uploadTarget?: NonNullable<typeof cloudTarget> } | null>(null)
   const [uploading, setUploading] = useState(false)
   const latestWorkspace = useRef(ws)
   latestWorkspace.current = ws
   const lastUpload = useRef<{ target: typeof cloudTarget; todos: typeof ws.todos; extras: typeof ws.extras } | null>(null)
+  const reportWidgetSync = useCallback((message: string) => {
+    widgetSyncRequested.current = null
+    window.focusDesktop?.widget.syncStatus(message)
+  }, [])
+
+  useEffect(() => window.focusDesktop?.widget.onCommand?.((command) => {
+    if (command === 'settings') {
+      setSettingsPage('widgets')
+      setWidgetSettingsRequest((request) => request + 1)
+    } else if (command === 'toggle-lock') {
+      if (!latestWorkspace.current.ready) return
+      latestWorkspace.current.updateExtras((current) => ({
+        ...current,
+        preferences: { ...current.preferences, widget: { ...current.preferences.widget, locked: !current.preferences.widget.locked } },
+      }))
+    } else if (!widgetSyncRequested.current) {
+      const current = latestWorkspace.current
+      if (!current.ready || current.saveError) {
+        reportWidgetSync(current.saveError ? '本地保存异常，请先处理' : '档案正在加载，请稍后重试')
+        return
+      }
+      widgetSyncRequested.current = { profileId: current.profile.id }
+      setGiteeReady((value) => value + 1)
+    }
+  }), [reportWidgetSync])
 
   /** 读取加密保存的 Gitee 配置并首次拉取。 */
   useEffect(() => {
     if (!ws.ready) return
     const profileId = ws.profile.id
+    if (widgetSyncRequested.current && widgetSyncRequested.current.profileId !== profileId) {
+      reportWidgetSync('档案已切换，请重新同步')
+    }
+    const request = widgetSyncRequested.current
     setCloudTarget(null)
     let alive = true
+    const reportWidget = (message: string) => {
+      if (alive && request && widgetSyncRequested.current === request) reportWidgetSync(message)
+    }
     void (async () => {
       const config = await window.focusDesktop?.gitee.get().catch(() => null)
-      if (!alive || !config?.owner || !config?.repo || !config?.token || config.profileId !== profileId) return
+      if (!alive) return
+      if (!config?.owner || !config?.repo || !config?.token || config.profileId !== profileId) {
+        reportWidget('当前档案未配置云同步')
+        return
+      }
       try {
         const remote = await createGiteeSync(config, fetch).pull()
         const current = latestWorkspace.current
@@ -721,17 +757,32 @@ export default function App() {
             ...merged.extras, preferences: current.extras.preferences, widgets: current.extras.widgets,
           }, profileId)
         }
-        if (alive) setCloudTarget({ profileId, config })
+        if (!alive) return
+        const target = { profileId, config }
+        if (request && widgetSyncRequested.current === request) {
+          if (latestWorkspace.current.saveError) reportWidget('本地保存异常，请先处理')
+          else request.uploadTarget = target
+        }
+        setCloudTarget(target)
       } catch {
         if (alive) setError('Gitee 拉取失败。可在设置中重新连接。')
+        reportWidget('云同步失败')
       }
     })()
     return () => { alive = false }
-  }, [giteeReady, ws.ready, ws.profile.id])
+  }, [giteeReady, ws.ready, ws.profile.id, reportWidgetSync])
 
   /** 本地变更后 3 秒防抖提交，避免连续编辑产生大量 commit。 */
   useEffect(() => {
-    if (!cloudTarget || cloudTarget.profileId !== ws.profile.id || uploading || ws.saveError) return
+    if (!cloudTarget || cloudTarget.profileId !== ws.profile.id) return
+    const reportUpload = (message: string) => {
+      if (widgetSyncRequested.current?.uploadTarget === cloudTarget) reportWidgetSync(message)
+    }
+    if (ws.saveError) {
+      reportUpload('本地保存异常，请先处理')
+      return
+    }
+    if (uploading) return
     const previous = lastUpload.current
     if (previous?.target === cloudTarget && previous.todos === ws.todos && previous.extras === ws.extras) return
     const timer = setTimeout(() => {
@@ -739,11 +790,15 @@ export default function App() {
       setUploading(true)
       void createGiteeSync(cloudTarget.config, fetch)
         .push(buildSyncPayload(ws.todos, ws.extras), { mergeRemote: true })
-        .catch(() => { if (latestWorkspace.current.profile.id === cloudTarget.profileId) setError('Gitee 提交失败，修改已保留在本机。') })
+        .then(() => reportUpload('云同步完成'))
+        .catch(() => {
+          if (latestWorkspace.current.profile.id === cloudTarget.profileId) setError('Gitee 提交失败，修改已保留在本机。')
+          reportUpload('提交失败，修改已保存在本机')
+        })
         .finally(() => setUploading(false))
     }, 3000)
     return () => clearTimeout(timer)
-  }, [cloudTarget, uploading, ws.todos, ws.extras, ws.profile.id, ws.saveError])
+  }, [cloudTarget, uploading, ws.todos, ws.extras, ws.profile.id, ws.saveError, reportWidgetSync])
 
   const confirmDialog = deleting && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleting(null) }}>
     <div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-label="删除任务">
@@ -772,7 +827,7 @@ export default function App() {
     onReveal={profileHandlers.reveal}
   />
 
-  const settings = settingsOpen && <SettingsDialog
+  const settings = settingsPage && <SettingsDialog key={`${settingsPage}:${widgetSettingsRequest}`} initialSection={settingsPage}
     theme={themeMode}
     palette={palette}
     dark={dark}
@@ -785,7 +840,10 @@ export default function App() {
     liquidStrength={liquidStrength}
     onLiquidStrength={setLiquidStrength}
     windowBackground={windowBackgroundId}
-    onWindowBackground={setWindowBackgroundId}
+    onWindowBackground={(background) => {
+      setWindowBackgroundId(background)
+      if (background === 'default') setGlassBackground('system')
+    }}
     windowBlur={backgroundBlur}
     glassBackground={glassBackground}
     glassImage={glassImage}
@@ -824,19 +882,20 @@ export default function App() {
     onNavigation={(patch) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, ...patch } }))}
     onExportPersonal={(kind) => { void window.focusDesktop?.exportPersonal(kind).then((result) => { if (!result.canceled) setError(result.message || '') }) }}
     onImportPersonal={() => { void window.focusDesktop?.importPersonal().then((result) => { if (!result.canceled) setError(result.message || '') }) }}
-    onOpenProfile={() => { setSettingsOpen(false); setProfilesOpen(true) }}
+    onOpenProfile={() => { setSettingsPage(null); setProfilesOpen(true) }}
     onGiteeChanged={() => setGiteeReady((value) => value + 1)}
     onReveal={() => { void profileHandlers.reveal() }}
-    onClose={() => setSettingsOpen(false)}
+    onClose={() => setSettingsPage(null)}
   />
 
 
   const customBackground = windowBackgroundId !== 'default'
-  const backgroundClass = customBackground ? ' has-window-background' : ''
-  const artworkClass = usingArtwork ? ' has-window-artwork' : ''
   const liquid = windowEffect === 'liquid'
+  const hasGlassImage = liquid && glassBackground === 'image' && Boolean(glassImage)
+  const backgroundClass = customBackground ? ' has-window-background' : hasGlassImage ? '' : ' has-theme-background'
+  const artworkClass = usingArtwork ? ' has-window-artwork' : ''
   const liquidStyle = liquid ? { '--liquid-strength': liquidStrength / 100 } as CSSProperties : undefined
-  const backdrop = (customBackground || windowEffect !== 'solid') && (
+  const backdrop = (customBackground || hasGlassImage) && (
     <GlassBackdrop blur={windowEffect === 'solid' ? 0 : backgroundBlur}
       mode={windowBackgroundId === 'desktop' ? 'wallpaper' : glassBackground}
       image={glassImage} artwork={windowBackground.image} />
@@ -852,7 +911,7 @@ export default function App() {
       profileName={ws.profile.name}
       onNavigate={setView}
       onSearch={() => setSearchOpen(true)}
-      onSettings={() => setSettingsOpen(true)}
+      onSettings={() => setSettingsPage('appearance')}
       onProfile={() => setProfilesOpen(true)}
       onToggleTheme={() => setThemeMode(dark ? 'light' : 'dark')}
       expanded={railExpanded}
@@ -866,11 +925,15 @@ export default function App() {
         title={title}
         subtitle={subtitle}
         liquid={liquid}
+        dark={dark}
+        glassBackdrop={palettePageColor(palette, dark ? 'dark' : 'light')}
+        liquidStrength={liquidStrength}
+        glassMotion={motion === 'full'}
         sidebarVisible={sidebarVisible}
         sidebarAvailable={taskView}
         onToggleSidebar={toggleSidebar}
         onSearch={() => setSearchOpen(true)}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={() => setSettingsPage('appearance')}
 
         onMinimize={() => window.focusDesktop?.minimize()}
         onClose={() => window.focusDesktop?.close()}

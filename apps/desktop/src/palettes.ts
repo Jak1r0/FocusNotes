@@ -16,6 +16,11 @@ export function resolvePalette(value: unknown) {
   return PALETTES.find((palette) => palette.id === value) ?? PALETTES[0]
 }
 
+export function palettePageColor(id: PaletteId, appearance: 'light' | 'dark') {
+  const [page] = resolvePalette(id)[appearance]
+  return page
+}
+
 export function applyPalette(value: unknown) {
   const root = document.documentElement
   const palette = resolvePalette(value)

@@ -3,7 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('focusDesktop', {
   minimize: () => ipcRenderer.send('window:minimize'),
   close: () => ipcRenderer.send('window:close'),
-  setBackgroundMaterial: (material) => ipcRenderer.send('window:set-background-material', material),
   glassWallpaper: () => ipcRenderer.invoke('window:glass-wallpaper'),
   background: {
     get: () => ipcRenderer.invoke('background:get'),
@@ -43,12 +42,24 @@ contextBridge.exposeInMainWorld('focusDesktop', {
   exportPersonal: (kind) => ipcRenderer.invoke('personal:export', kind),
   importPersonal: () => ipcRenderer.invoke('personal:import'),
   widget: {
+    command: (command) => ipcRenderer.send('widget:command', command),
+    syncStatus: (message) => ipcRenderer.send('widget:sync-status', message),
+    onCommand: (callback) => {
+      const listener = (_event, command) => callback(command)
+      ipcRenderer.on('widget:command', listener)
+      return () => ipcRenderer.removeListener('widget:command', listener)
+    },
+    onSyncStatus: (callback) => {
+      const listener = (_event, message) => callback(message)
+      ipcRenderer.on('widget:sync-status', listener)
+      return () => ipcRenderer.removeListener('widget:sync-status', listener)
+    },
     read: () => ipcRenderer.invoke('widget:read'),
     toggle: (id) => ipcRenderer.invoke('widget:toggle', id),
     toggleHabit: (habitId, day) => ipcRenderer.invoke('widget:toggle-habit', { habitId, day }),
     resize: (width, height) => ipcRenderer.send('widget:resize', { width, height }),
     appearance: (prefs) => ipcRenderer.send('widget:appearance', prefs),
-    add: (title) => ipcRenderer.invoke('widget:add', title),
+    add: (title, todayOnly) => ipcRenderer.invoke('widget:add', title, todayOnly),
     openMain: (view) => ipcRenderer.send('widget:open-main', view),
     close: () => ipcRenderer.send('widget:close'),
     onData: (callback) => {
