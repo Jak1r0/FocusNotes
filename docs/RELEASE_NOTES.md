@@ -1,5 +1,26 @@
 # FocusNotes 发布说明
 
+## 0.2.5（Windows / Android）
+
+版本号：0.2.5（Android versionCode 13）
+
+### 变更
+
+- 合并 PR #4：桌面端统一 Liquid Glass 材质，工具栏与小部件玻璃效果一致，并补充原生圆角窗口轮廓。
+- 小部件菜单支持键盘导航、点击外部关闭与同步状态反馈；任务区新增「全部 / 今天」切换，按今天筛选添加任务。
+- 修复小部件磁吸跟随应用时的边界抖动与重复定位；跨天时自动刷新小部件数据。
+- 移除硬编码的 OpenWeatherMap 密钥，改为读取环境变量 `FOCUSNOTES_OPENWEATHER_API_KEY`；未配置时使用当天缓存的日出日落数据，过期后回退主题模式。
+- 保留 0.2.4 的全部功能：独立小部件设置窗口、开机自启、覆盖安装数据保留、手机端倒数页/已完成分组/下拉刷新。
+
+### 兼容性
+
+- Android versionCode 13，可从 0.2.4 覆盖安装。
+
+### 发布产物与校验
+
+- Windows：`FocusNotes-Setup-0.2.5.exe`，SHA-256 `2a2884c5551bf63d549af237bb888811630b9bae4c3806e0257538d9498694a9`。
+- Android：`FocusNotes-0.2.5.apk`（versionCode 13，v1/v2/v3 签名），SHA-256 `3836020c31907589d01cec66a36748288c7b74b14ff929495f80a68589b463ef`。
+
 ## 0.2.4（Windows / Android）
 
 版本号：0.2.4（Android versionCode 12）
