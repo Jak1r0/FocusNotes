@@ -1,6 +1,5 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Bell,
   Check,
   Cloud,
   Database,
@@ -10,8 +9,6 @@ import {
   FolderOpen,
   History,
   LayoutGrid,
-  Layers,
-  Magnet,
   Monitor,
   ArrowUp,
   ArrowDown,
@@ -20,11 +17,11 @@ import {
   Moon,
   NotebookPen,
   Palette,
-  Pin,
   Settings2,
   Sparkles,
   Sun,
   Sunrise,
+  Timer,
   Type,
   Upload,
   X,
@@ -32,22 +29,20 @@ import {
 import {
   FONT_OPTIONS,
   NAV_ITEMS,
-  WIDGET_KINDS,
   type FontId,
   type NavId,
   type WidgetKind,
   type WidgetPreferences,
-  type WidgetSnap,
+  type WidgetPreset,
   type WorkspacePreferences,
 } from '@focusnotes/core'
 import type { ThemeMode, WidgetDisplayMode, WindowEffect } from '../desktop'
 import { WINDOW_BACKGROUNDS, WINDOW_BACKGROUND_GROUPS, type WindowBackgroundId } from '../windowBackgrounds'
 import { PALETTES, type PaletteId } from '../palettes'
 import { MOTION_OPTIONS, resolveMotion, type MotionMode } from '../motion'
-import type { WidgetPreset } from '@focusnotes/core'
-import { reorderWidget } from '@focusnotes/core'
 import { GiteePanel } from './GiteePanel'
 import { AiPanel } from './AiPanel'
+import { WidgetSettingsPanel } from './WidgetSettingsPanel'
 
 interface SettingsDialogProps {
   theme: ThemeMode
@@ -66,14 +61,26 @@ interface SettingsDialogProps {
   glassImage: string | null
   backgroundBusy: boolean
   backgroundError: string
+  remindersEnabled: boolean
+  launchAtLogin: boolean
+  launchError: string
+  onLaunchAtLogin: (value: boolean) => void
   widgetEnabled: boolean
   widgetDisplayMode: WidgetDisplayMode
   widgetModePending: boolean
   widgetModeError: string
-  remindersEnabled: boolean
+  widgetPresets: WidgetPreset[]
+  widgets: WidgetKind[]
+  onWidgetEnabled: (enabled: boolean) => void
+  onWidgetDisplayMode: (mode: WidgetDisplayMode) => void
+  onSaveWidgetPreset: (name: string) => void
+  onApplyWidgetPreset: (id: string) => void
+  onDeleteWidgetPreset: (id: string) => void
+  onWidgets: (widgets: WidgetKind[]) => void
+  onWidgetPreferences: (patch: Partial<WidgetPreferences>) => void
+  onWidgetMotion: (motion: MotionMode) => void
   leadMinutes: number
   preferences: WorkspacePreferences
-  widgets: WidgetKind[]
   profileName: string
   dataDir: string
   onTheme: (theme: ThemeMode) => void
@@ -86,18 +93,10 @@ interface SettingsDialogProps {
   onGlassBackground: (mode: 'system' | 'image') => void
   onPickGlassBackground: () => void
   onClearGlassBackground: () => void
-  onWidgetEnabled: (enabled: boolean) => void
-  onWidgetDisplayMode: (mode: WidgetDisplayMode) => void
-  widgetPresets: WidgetPreset[]
   railExpanded: boolean
   onRailExpanded: (expanded: boolean) => void
-  onSaveWidgetPreset: (name: string) => void
-  onApplyWidgetPreset: (id: string) => void
-  onDeleteWidgetPreset: (id: string) => void
   onReminders: (enabled: boolean, leadMinutes: number) => void
   onPreferences: (patch: Partial<WorkspacePreferences>) => void
-  onWidgets: (widgets: WidgetKind[]) => void
-  onWidgetPreferences: (patch: Partial<WidgetPreferences>) => void
   onNavigation: (patch: { navOrder?: NavId[]; navHidden?: NavId[] }) => void
   onExportPersonal: (kind: 'lists' | 'habits' | 'history' | 'all') => void
   onImportPersonal: () => void
@@ -108,7 +107,7 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
-type Section = 'appearance' | 'reminders' | 'focus' | 'widgets' | 'data' | 'ai'
+type Section = 'general' | 'focus' | 'widgets' | 'data' | 'ai'
 
 const THEMES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: 'system', label: '跟随系统', icon: Monitor },
@@ -147,41 +146,16 @@ function BlurControl({ value, onChange }: { value: number; onChange: (blur: numb
   </label>
 }
 
-const SNAP_OPTIONS: Array<{ id: WidgetSnap; label: string }> = [
-  { id: 'none', label: '自由' },
-  { id: 'top-left', label: '左上' },
-  { id: 'top-right', label: '右上' },
-  { id: 'bottom-left', label: '左下' },
-  { id: 'bottom-right', label: '右下' },
-  { id: 'top', label: '顶边' },
-  { id: 'follow-app', label: '跟随应用' },
-]
-
-const WIDGET_LABELS: Record<WidgetKind, { title: string; hint: string }> = {
-  tasks: { title: '任务', hint: '直观聚焦任务列表' },
-  calendar: { title: '日历', hint: '轻松查看所有日程' },
-  quadrant: { title: '四象限', hint: '轻重缓急一目了然' },
-  habits: { title: '习惯', hint: '轻松打卡养成好习惯' },
-  countdown: { title: '倒数纪念日', hint: '记录每一个重要的日子' },
-  assistant: { title: 'AI 助手', hint: '用 AI 轻松管理任务' },
-}
-
 const SECTIONS: { id: Section; label: string; icon: typeof Palette }[] = [
-  { id: 'appearance', label: '外观与窗口', icon: Palette },
-  { id: 'reminders', label: '提醒与通知', icon: Bell },
-  { id: 'focus', label: '专注设置', icon: Settings2 },
+  { id: 'general', label: '通用', icon: Settings2 },
+  { id: 'focus', label: '专注设置', icon: Timer },
   { id: 'widgets', label: '桌面小部件', icon: LayoutGrid },
   { id: 'data', label: '数据与档案', icon: Database },
   { id: 'ai', label: 'AI 助手', icon: Sparkles },
 ]
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const [section, setSection] = useState<Section>('appearance')
-  const [glassControlsOpen, setGlassControlsOpen] = useState(false)
-  const [presetName, setPresetName] = useState('')
-  const glassControlsId = useId()
-  const widget = props.preferences.widget
-  const widgetSnap = props.widgetDisplayMode === 'desktop' && widget.snap === 'follow-app' ? 'top-right' : widget.snap
+  const [section, setSection] = useState<Section>('general')
   const [version, setVersion] = useState('0.1.4')
   const [uiScale, setUiScale] = useState(() => {
     const saved = Number(localStorage.getItem('focusnotes.uiScale') ?? 1)
@@ -221,8 +195,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
         <section className="settings-body">
           <button className="icon-button settings-close" onClick={props.onClose} aria-label="关闭"><X size={16} /></button>
 
-          {section === 'appearance' && (
+          {section === 'general' && (
             <>
+              <div className="settings-group">
+                <label className="settings-row">
+                  <span><strong>开机自启</strong><small>登录 Windows 后在托盘启动，不显示主窗口</small></span>
+                  <button className={`switch${props.launchAtLogin ? ' on' : ''}`} onClick={() => props.onLaunchAtLogin(!props.launchAtLogin)} aria-label="开机自启"><i /></button>
+                </label>
+                {props.launchError && <p className="form-error" role="alert">{props.launchError}</p>}
+              </div>
               <header className="settings-head"><h2>外观与窗口</h2><p>让 FocusNotes 更符合你的桌面。</p></header>
               <div className="settings-group">
                 <span className="settings-label">深浅模式</span>
@@ -404,7 +385,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </>
           )}
 
-          {section === 'reminders' && (
+          {section === 'general' && (
             <>
               <header className="settings-head"><h2>提醒与通知</h2><p>在合适的时间提醒你，而不是打断你。</p></header>
               <div className="settings-group">
@@ -441,158 +422,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
           )}
 
           {section === 'widgets' && (
-            <>
-              <header className="settings-head"><h2>桌面小部件</h2><p>独立悬浮小窗，随手完成今天的事。</p></header>
-              <div className="settings-group">
-                <label className="settings-row">
-                  <span><strong>显示桌面小部件</strong></span>
-                  <button className={`switch${props.widgetEnabled ? ' on' : ''}`} onClick={() => props.onWidgetEnabled(!props.widgetEnabled)} aria-label="显示桌面小部件"><i /></button>
-                </label>
-              </div>
-              <div className="settings-group">
-                <label className="settings-row">
-                  <span><strong>展示方式</strong></span>
-                  <select value={props.widgetDisplayMode} disabled={props.widgetModePending}
-                    onChange={(event) => props.onWidgetDisplayMode(event.target.value as WidgetDisplayMode)}>
-                    <option value="floating">浮动于其他 App 上方</option>
-
-                    <option value="normal">普通窗口</option>
-                    <option value="desktop">固定到桌面</option>
-                  </select>
-                </label>
-                {props.widgetModeError && <p className="form-error" role="alert">{props.widgetModeError}</p>}
-              </div>
-              <div className="settings-group">
-                <label className="settings-row">
-                  <span><strong>锁定位置</strong><small>固定小组件，避免误拖动</small></span>
-                  <button className={`switch${widget.locked ? ' on' : ''}`} onClick={() => props.onWidgetPreferences({ locked: !widget.locked })} aria-label="锁定小组件位置"><i /></button>
-                </label>
-                <label className="settings-row">
-                  <span><strong>点击穿透</strong><small>鼠标点击下层窗口；可从主窗口关闭</small></span>
-                  <button className={`switch${widget.clickThrough ? ' on' : ''}`} onClick={() => props.onWidgetPreferences({ clickThrough: !widget.clickThrough })} aria-label="点击穿透"><i /></button>
-                </label>
-              </div>
-              <div className="settings-group">
-                <span className="settings-label"><Palette size={12} /> 小组件外观</span>
-                <label className="settings-row">
-                  <span><strong>小组件格言</strong><small>显示在小组件顶部，默认 Every Second Counts</small></span>
-                  <input className="settings-input" value={widget.motto} maxLength={60} placeholder="Every Second Counts"
-                    onChange={(event) => props.onWidgetPreferences({ motto: event.target.value })} />
-                </label>
-                <label className="settings-row">
-                  <span><strong>四象限配色</strong><small>仅图标显示，可选克莱因蓝等组合</small></span>
-                  <select value={widget.quadrantPalette} onChange={(event) => props.onWidgetPreferences({ quadrantPalette: event.target.value as import('@focusnotes/core').QuadrantPaletteId })}>
-                    <option value="white">纯白</option>
-                    <option value="classic">经典</option>
-                    <option value="klein">克莱因蓝</option>
-                    <option value="morandi">莫兰迪</option>
-                    <option value="dusk">暮色</option>
-                  </select>
-                </label>
-                <EffectPicker value={widget.material === 'classic' ? 'solid' : 'liquid'}
-                  onChange={(effect) => props.onWidgetPreferences({ material: effect === 'solid' ? 'classic' : 'liquid' })} />
-                {widget.material !== 'classic' && (
-                  <>
-                    <label className="settings-row">
-                      <span><strong>玻璃强度</strong><small>由柔和到明亮，调节表面和四周高光</small></span>
-                      <div className="range-wrap">
-                        <input type="range" min={0} max={100} step={1} value={widget.glassStrength}
-                          aria-label="小部件玻璃强度" aria-valuetext={`${widget.glassStrength}%`}
-                          onChange={(event) => props.onWidgetPreferences({ glassStrength: event.currentTarget.valueAsNumber })} />
-                        <output>{widget.glassStrength}%</output>
-                      </div>
-                    </label>
-                    <div className="settings-row">
-                      <span><strong>玻璃透明度</strong><small>数值越高，背景越通透</small></span>
-                      <button type="button" className="secondary-button" aria-expanded={glassControlsOpen}
-                        aria-controls={glassControlsId} aria-label={`调整玻璃透明度，当前 ${widget.glassTransparency}%`}
-                        onClick={() => setGlassControlsOpen((open) => !open)}>
-                        {glassControlsOpen ? '收起' : '调整'} · {widget.glassTransparency}%
-                      </button>
-                    </div>
-                    <div id={glassControlsId} hidden={!glassControlsOpen}>
-                      <label className="settings-row">
-                        <span><strong>透明度</strong></span>
-                        <div className="range-wrap">
-                          <input type="range" min={0} max={100} step={1} value={widget.glassTransparency}
-                            aria-label="玻璃透明度" aria-valuetext={`${widget.glassTransparency}%`}
-                            onChange={(event) => props.onWidgetPreferences({ glassTransparency: Number(event.target.value) })} />
-                          <output>{widget.glassTransparency}%</output>
-                        </div>
-                      </label>
-                    </div>
-                  </>
-                )}
-                {widget.material === 'classic' && <label className="settings-row">
-                  <span><strong>底色浓度</strong><small>数值越高，背景底色越实</small></span>
-                  <div className="range-wrap">
-                    <input type="range" min={20} max={100} step={1} value={props.preferences.widget.opacity}
-                      onChange={(event) => props.onWidgetPreferences({ opacity: Number(event.target.value) })} />
-                    <output>{props.preferences.widget.opacity}%</output>
-                  </div>
-                </label>}
-                <label className="settings-row">
-                  <span><strong><Type size={12} /> 文字大小</strong><small>调整小组件的字号</small></span>
-                  <div className="range-wrap">
-                    <input type="range" min={80} max={140} step={5} value={props.preferences.widget.fontSize}
-                      onChange={(event) => props.onWidgetPreferences({ fontSize: Number(event.target.value) })} />
-                    <output>{props.preferences.widget.fontSize}%</output>
-                  </div>
-                </label>
-              </div>
-              <div className="settings-group">
-                <span className="settings-label"><Magnet size={12} /> 磁吸位置</span>
-                <div className="snap-grid">
-                  {SNAP_OPTIONS.map((option) => (
-                    <button key={option.id}
-                      disabled={option.id === 'follow-app' && props.widgetDisplayMode === 'desktop'}
-                      className={`snap-chip${widgetSnap === option.id ? ' active' : ''}`}
-                      onClick={() => props.onWidgetPreferences({ snap: option.id })}>{option.label}</button>
-                  ))}
-                </div>
-                <p className="settings-hint">{props.widgetDisplayMode === 'desktop' ? '切换为浮动模式后可跟随应用。' : '「跟随应用」会吸附到当前前台窗口右上角，并随其移动。'}</p>
-              </div>
-              <div className="settings-group">
-                <span className="settings-label"><Layers size={12} /> 布局预设</span>
-                <div className="preset-save">
-                  <input className="preset-input" value={presetName} maxLength={24} placeholder="例如：写作模式"
-                    onChange={(event) => setPresetName(event.target.value)}
-                    onKeyDown={(event) => { if (event.key === 'Enter' && presetName.trim()) { props.onSaveWidgetPreset(presetName); setPresetName('') } }} />
-                  <button className="secondary-button" disabled={!presetName.trim()}
-                    onClick={() => { props.onSaveWidgetPreset(presetName); setPresetName('') }}>保存当前</button>
-                </div>
-                {props.widgetPresets.length > 0 ? (
-                  <div className="preset-list">
-                    {props.widgetPresets.map((preset) => (
-                      <div key={preset.id} className="preset-row">
-                        <span title={preset.name}>{preset.name}</span>
-                        <button className="mini-action" onClick={() => props.onApplyWidgetPreset(preset.id)}>应用</button>
-                        <button className="mini-action" onClick={() => props.onDeleteWidgetPreset(preset.id)} aria-label={`删除预设 ${preset.name}`}>删除</button>
-                      </div>
-                    ))}
-                  </div>
-                ) : <p className="settings-hint">保存显示方式、材质、动效和磁吸位置，之后一键切换。</p>}
-              </div>
-              <div className="settings-group widget-settings">
-                {WIDGET_KINDS.map(({ kind }) => {
-                  const meta = WIDGET_LABELS[kind]
-                  const active = props.widgets.includes(kind)
-                  const index = props.widgets.indexOf(kind)
-                  return (
-                    <div key={kind} className={`widget-setting-row${active ? ' active' : ''}`}>
-                      <button className={`widget-setting${active ? ' active' : ''}`} onClick={() => props.onWidgets(active ? props.widgets.filter((item) => item !== kind) : [...props.widgets, kind])}>
-                        <span className={`widget-setting-icon${active ? ' active' : ''}`}>{active ? <Check size={14} /> : '+'}</span>
-                        <span><strong>{meta.title}</strong><small>{meta.hint}</small></span>
-                      </button>
-                      {active && <span className="widget-order-buttons">
-                        <button disabled={index <= 0} onClick={() => props.onWidgets(reorderWidget(props.widgets, kind, -1))} aria-label={`上移${meta.title}`} title="上移"><ArrowUp size={12} /></button>
-                        <button disabled={index < 0 || index >= props.widgets.length - 1} onClick={() => props.onWidgets(reorderWidget(props.widgets, kind, 1))} aria-label={`下移${meta.title}`} title="下移"><ArrowDown size={12} /></button>
-                      </span>}
-                    </div>
-                  )
-                })}
-              </div>
-            </>
+            <WidgetSettingsPanel
+              widgetEnabled={props.widgetEnabled}
+              widgetDisplayMode={props.widgetDisplayMode}
+              widgetModePending={props.widgetModePending}
+              widgetModeError={props.widgetModeError}
+              widget={props.preferences.widget}
+              widgets={props.widgets}
+              widgetPresets={props.widgetPresets}
+              motion={props.motion}
+              onWidgetEnabled={props.onWidgetEnabled}
+              onWidgetDisplayMode={props.onWidgetDisplayMode}
+              onWidgetPreferences={props.onWidgetPreferences}
+              onWidgets={props.onWidgets}
+              onSavePreset={props.onSaveWidgetPreset}
+              onApplyPreset={props.onApplyWidgetPreset}
+              onDeletePreset={props.onDeleteWidgetPreset}
+              onMotion={(motion) => props.onWidgetMotion(motion as MotionMode)}
+            />
           )}
 
           {section === 'data' && (

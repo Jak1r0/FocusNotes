@@ -96,6 +96,8 @@ declare global {
         setMode(mode: 'system' | 'image'): Promise<{ ok: boolean; mode?: 'system' | 'image' }>
       }
       close(): void
+      getLaunchAtLogin(): Promise<{ ok?: boolean; enabled: boolean; error?: string }>
+      setLaunchAtLogin(value: boolean): Promise<{ ok: boolean; enabled: boolean; error?: string }>
       setAlwaysOnTop(value: boolean): void
       setOpacity(value: number): void
       setIgnoreMouseEvents(ignore: boolean, forward?: boolean): void
@@ -108,7 +110,9 @@ declare global {
       testReminder(): void
       notify(payload: { title: string; body: string; silent?: boolean }): void
       setWidgetEnabled(enabled: boolean): void
+      getWidgetDisplayMode(): Promise<{ mode: WidgetDisplayMode }>
       setWidgetDisplayMode(mode: WidgetDisplayMode): Promise<{ ok: boolean; error?: string; mode?: WidgetDisplayMode }>
+      closeWidgetSettings(): void
       onWidgetDisplayError(callback: (message: string) => void): () => void
       exportPersonal(kind: 'lists' | 'habits' | 'history' | 'all'): Promise<{ ok: boolean; message?: string; canceled?: boolean }>
       importPersonal(): Promise<{ ok: boolean; message?: string; canceled?: boolean }>

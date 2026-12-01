@@ -15,7 +15,7 @@ export function TodoItemCard({ todo, onToggle, onEdit, onDelete }: Props) {
   const quadrant = QUADRANTS[getQuadrant(todo)]
   return <View style={[styles.card, todo.completed && styles.completedCard]}>
     <View style={[styles.line, { backgroundColor: quadrant.color }]} />
-    <Pressable style={[styles.check, todo.completed && styles.checked]} onPress={() => onToggle(todo.id)} accessibilityLabel={todo.completed ? '恢复待办' : '完成待办'}>
+    <Pressable hitSlop={10} style={[styles.check, todo.completed && styles.checked]} onPress={() => onToggle(todo.id)} accessibilityLabel={todo.completed ? '恢复待办' : '完成待办'}>
       {todo.completed && <Check size={14} color="#fff" strokeWidth={3} />}
     </Pressable>
     <Pressable style={styles.content} onPress={() => onEdit(todo)}>
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   notes: { marginTop: 4, color: '#6e6e73', fontSize: 12, lineHeight: 18 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 7 },
   due: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metaText: { color: '#8e8d93', fontSize: 10 },
+  metaText: { color: '#6e6e73', fontSize: 12 },
   overdue: { color: '#d70015', fontWeight: '600' },
   actions: { marginRight: -8, marginTop: -8 },
   action: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },

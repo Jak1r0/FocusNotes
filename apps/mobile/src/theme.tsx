@@ -66,6 +66,10 @@ const darkBorders: Record<string, string> = {
 
 const darkTextColors: Record<string, string> = {
   ...darkColors,
+  '#0071e3': '#64d2ff',
+  '#30a46c': '#30d158',
+  '#d70015': '#ff453a',
+  '#b25000': '#ff9f0a',
   '#fff': '#f5f5f7',
   '#ffffff': '#f5f5f7',
 }

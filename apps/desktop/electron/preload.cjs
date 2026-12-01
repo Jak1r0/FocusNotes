@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('focusDesktop', {
     clear: () => ipcRenderer.invoke('background:clear'),
     setMode: (mode) => ipcRenderer.invoke('background:set-mode', mode),
   },
+  getLaunchAtLogin: () => ipcRenderer.invoke('app:get-launch'),
+  setLaunchAtLogin: (value) => ipcRenderer.invoke('app:set-launch', value),
   setAlwaysOnTop: (value) => ipcRenderer.send('window:set-always-on-top', value),
   setOpacity: (value) => ipcRenderer.send('window:set-opacity', value),
   setIgnoreMouseEvents: (ignore, forward = true) => ipcRenderer.send('widget:set-ignore-mouse', { ignore, forward }),
@@ -39,7 +41,9 @@ contextBridge.exposeInMainWorld('focusDesktop', {
   testReminder: () => ipcRenderer.send('reminders:test'),
   notify: (payload) => ipcRenderer.send('app:notify', payload),
   setWidgetEnabled: (enabled) => ipcRenderer.send('widget:set-enabled', enabled),
+  getWidgetDisplayMode: () => ipcRenderer.invoke('widget:get-display-mode'),
   setWidgetDisplayMode: (mode) => ipcRenderer.invoke('widget:set-display-mode', mode),
+  closeWidgetSettings: () => ipcRenderer.send('widget-settings:close'),
   onWidgetDisplayError: (callback) => {
     const listener = (_event, message) => callback(message)
     ipcRenderer.on('widget:display-error', listener)

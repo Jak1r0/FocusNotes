@@ -143,6 +143,13 @@ export default function App() {
   const [backgroundBusy, setBackgroundBusy] = useState(false)
   const [backgroundError, setBackgroundError] = useState('')
   const [widgetEnabled, setWidgetEnabled] = useState(() => loadBool('focusnotes.widget', true))
+  const [launchAtLogin, setLaunchAtLogin] = useState(false)
+  const [launchError, setLaunchError] = useState('')
+  useEffect(() => {
+    void window.focusDesktop?.getLaunchAtLogin?.()
+      .then((result) => { setLaunchAtLogin(result.enabled); setLaunchError(result.error ?? '') })
+      .catch((error) => setLaunchError(error instanceof Error ? error.message : '读取开机自启失败。'))
+  }, [])
   const [widgetDisplayMode, setWidgetDisplayMode] = useState<WidgetDisplayMode>('normal')
   const [widgetModePending, setWidgetModePending] = useState(false)
   const [widgetModeError, setWidgetModeError] = useState('')
@@ -625,8 +632,8 @@ export default function App() {
     title = '番茄专注'
     subtitle = '一次只做一件事'
     content = <PomodoroView
-      preferences={ws.extras.preferences}
       sessions={ws.extras.focusSessions}
+      preferences={ws.extras.preferences}
       tasks={open}
       timer={timer}
       completion={completion}
@@ -688,8 +695,8 @@ export default function App() {
     title = '概览'
     subtitle = '一屏看到今天'
     content = <WidgetView
-      widgets={ws.extras.widgets}
       tasks={active}
+      widgets={ws.extras.widgets}
       anniversaries={anniversaries}
       lists={lists}
       habits={ws.extras.habits}
@@ -800,6 +807,7 @@ export default function App() {
   />
 
   const settings = settingsOpen && <SettingsDialog
+    preferences={ws.extras.preferences}
     theme={themeMode}
     palette={palette}
     dark={dark}
@@ -821,11 +829,7 @@ export default function App() {
     onGlassBackground={(mode) => { setWindowBackgroundId('default'); setGlassBackground(mode); setBackgroundError('') }}
     onPickGlassBackground={pickGlassBackground}
     onClearGlassBackground={clearGlassBackground}
-    widgetEnabled={widgetEnabled}
-    remindersEnabled={remindEnabled}
     leadMinutes={leadMinutes}
-    preferences={ws.extras.preferences}
-    widgets={ws.extras.widgets}
     profileName={ws.profile.name}
     dataDir={ws.dir}
     onTheme={setThemeMode}
@@ -833,21 +837,32 @@ export default function App() {
     onOpacity={setOpacity}
     onWindowEffect={setWindowEffect}
     onWindowBlur={usingArtwork ? setArtworkBlur : setWindowBlur}
-    onWidgetEnabled={setWidgetEnabled}
+    railExpanded={railExpanded}
+    onRailExpanded={(expanded) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, railExpanded: expanded } }))}
+    remindersEnabled={remindEnabled}
+    launchAtLogin={launchAtLogin}
+    widgetEnabled={widgetEnabled}
     widgetDisplayMode={widgetDisplayMode}
     widgetModePending={widgetModePending}
     widgetModeError={widgetModeError}
-    onWidgetDisplayMode={changeWidgetMode}
     widgetPresets={widgetPresets}
-    railExpanded={railExpanded}
-    onRailExpanded={(expanded) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, railExpanded: expanded } }))}
+    widgets={ws.extras.widgets}
+    onWidgetEnabled={(value) => { setWidgetEnabled(value); window.focusDesktop?.setWidgetEnabled?.(value) }}
+    onWidgetDisplayMode={(mode) => void changeWidgetMode(mode)}
     onSaveWidgetPreset={saveWidgetPreset}
     onApplyWidgetPreset={applyWidgetPreset}
     onDeleteWidgetPreset={deleteWidgetPreset}
-    onReminders={(enabled, minutes) => { setRemindEnabled(enabled); setLeadMinutes(minutes) }}
-    onPreferences={(patch) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, ...patch } }))}
     onWidgets={(widgets) => ws.updateExtras((current) => ({ ...current, widgets }))}
     onWidgetPreferences={(patch) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, widget: { ...current.preferences.widget, ...patch } } }))}
+    onWidgetMotion={setMotion}
+    launchError={launchError}
+    onLaunchAtLogin={(value) => {
+      void window.focusDesktop?.setLaunchAtLogin?.(value)
+        .then((result) => { setLaunchAtLogin(result.enabled); setLaunchError(result.error ?? '') })
+        .catch((error) => setLaunchError(error instanceof Error ? error.message : '设置开机自启失败。'))
+    }}
+    onReminders={(enabled, minutes) => { setRemindEnabled(enabled); setLeadMinutes(minutes) }}
+    onPreferences={(patch) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, ...patch } }))}
     onNavigation={(patch) => ws.updateExtras((current) => ({ ...current, preferences: { ...current.preferences, ...patch } }))}
     onExportPersonal={(kind) => { void window.focusDesktop?.exportPersonal(kind).then((result) => { if (!result.canceled) setError(result.message || '') }) }}
     onImportPersonal={() => { void window.focusDesktop?.importPersonal().then((result) => { if (!result.canceled) setError(result.message || '') }) }}

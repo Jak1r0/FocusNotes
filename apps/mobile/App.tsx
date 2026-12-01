@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Animated, Easing, NativeModules, PermissionsAndroid, Platform, StatusBar, StyleSheet, Switch, TextInput, Vibration, useColorScheme } from 'react-native'
+import { Alert, Animated, Easing, NativeModules, PermissionsAndroid, Platform, RefreshControl, StatusBar, StyleSheet, Switch, TextInput, Vibration, useColorScheme } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import Clipboard from '@react-native-clipboard/clipboard'
 import Slider from '@react-native-community/slider'
 import PagerView, { type PagerViewOnPageScrollEvent, type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
-import { CalendarDays, Check, Cloud, Database, Flame, ListTodo, NotebookPen, Plus, Upload, Download, Pencil, Settings, Timer, ClipboardPaste, Eye, EyeOff } from 'lucide-react-native'
+import { CalendarDays, CalendarHeart, Check, ChevronDown, Cloud, Database, Flame, ListTodo, NotebookPen, Plus, Upload, Download, Pencil, Settings, Timer, ClipboardPaste, Eye, EyeOff } from 'lucide-react-native'
 import {
   assistantEndpoint,
   MODEL_PRESETS,
@@ -27,6 +27,7 @@ import {
   normalizeTodos,
   pageIndex,
   pageKey,
+  refreshIndicator,
   PAGE_KEYS,
   resolvePageFromPager,
   QUADRANTS,
@@ -42,6 +43,7 @@ import { SmartComposer } from './src/components/SmartComposer'
 import { MemosView } from './src/components/MemosView'
 import { TodoItemCard } from './src/components/TodoItemCard'
 import { EditTodoModal } from './src/components/EditTodoModal'
+import { CountdownView } from './src/components/CountdownView'
 import { CalendarView } from './src/components/CalendarView'
 import { HabitsView } from './src/components/HabitsView'
 import { PomodoroView } from './src/components/PomodoroView'
@@ -133,6 +135,8 @@ export default function App() {
   const [extras, setExtras] = useState<WorkspaceExtras>(() => createDefaultExtras())
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>('all')
+  const [showCompleted, setShowCompleted] = useState(false)
+  const [countdownOpen, setCountdownOpen] = useState(false)
   const [page, setPage] = useState<Page>('tasks')
   const [selectedListId, setSelectedListId] = useState('all')
   const [editingList, setEditingList] = useState<TodoList | 'new' | null>(null)
@@ -149,6 +153,8 @@ export default function App() {
   const [giteeDraft, setGiteeDraft] = useState({ owner: '', repo: '', branch: 'master', path: 'focusnotes/data.json', token: '' })
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle')
   const [syncNote, setSyncNote] = useState('')
+  const [pulling, setPulling] = useState(false)
+  const [refreshNote, setRefreshNote] = useState('')
   const [calendarPrompt, setCalendarPrompt] = useState(true)
   const [calendarImport, setCalendarImport] = useState(false)
   const [calendarNote, setCalendarNote] = useState('')
@@ -410,6 +416,10 @@ export default function App() {
       .catch(() => undefined)
   }, [])
 
+  useEffect(() => {
+    void AsyncStorage.getItem('focusnotes.showCompleted').then((value) => setShowCompleted(value === 'true')).catch(() => undefined)
+  }, [])
+
   /** 进入应用先 pull 一次，把远端合并进本地。 */
   useEffect(() => {
     if (!gitee || loadedRef.current) return
@@ -515,6 +525,26 @@ export default function App() {
       setSyncNote(reason instanceof Error ? reason.message : '拉取失败')
     } finally {
       syncingRef.current = false
+    }
+  }
+
+  /** 下拉刷新：有同步配置时拉远端，未配置时重新读取本机数据。 */
+  async function refreshTodos() {
+    if (pulling || syncingRef.current) return
+    setPulling(true)
+    setRefreshNote('')
+    try {
+      if (!giteeRef.current) {
+        await store.load()
+        setRefreshNote('未配置同步，已重新读取本地数据')
+        return
+      }
+      await pullFromGitee()
+      setRefreshNote(`刷新完成（${new Date().toLocaleTimeString('zh-CN')}）`)
+    } catch (error) {
+      setRefreshNote(error instanceof Error ? error.message : '刷新失败')
+    } finally {
+      setPulling(false)
     }
   }
 
@@ -690,8 +720,14 @@ export default function App() {
       </View>
       <PagerView ref={pagerRef} style={[styles.pager, page === 'data' && styles.pagerHidden]} initialPage={pageIndex(page)} onPageSelected={onPageSelected} keyboardDismissMode="on-drag" overdrag={false}>
         <View style={[styles.pagerPage, { backgroundColor: pageBg }]} collapsable={false} key="tasks">
-          <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.round(110 * layoutScale) }]} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.round(110 * layoutScale) }]} keyboardShouldPersistTaps="handled"
+            refreshControl={<RefreshControl refreshing={refreshIndicator(pulling, syncState === 'syncing')} onRefresh={() => void refreshTodos()} tintColor="#0071e3" title="正在刷新…" />}>
             <View style={[styles.intro, { marginVertical: Math.round(22 * layoutScale) }]}><View style={styles.introText}><Text style={styles.eyebrow}>MY FOCUS</Text><Text style={styles.title}>此刻，专注。</Text><Text style={styles.subtitle}>{activeCount ? `${activeCount} 项待办，按截止时间有序推进。` : '一切安排妥当，保持从容。'}</Text></View></View>
+          <Pressable style={styles.countdownEntry} onPress={() => setCountdownOpen(true)} accessibilityLabel="打开倒数纪念日">
+            <CalendarHeart size={18} color="#0071e3" />
+            <View style={styles.countdownEntryText}><Text style={styles.countdownEntryTitle}>倒数纪念日</Text><Text style={styles.countdownEntryHint}>{anniversaries.length ? `${anniversaries.length} 个重要的日子正在靠近` : '记录下一个重要的日子'}</Text></View>
+            <Text style={styles.countdownEntryArrow}>→</Text>
+          </Pressable>
           <View style={[styles.listPickerHeader, { marginBottom: Math.round(8 * layoutScale) }]}>
             <Text style={styles.listPickerTitle}>清单</Text>
             {selectedList && <Pressable style={styles.manageList} onPress={() => setEditingList(selectedList)}><Pencil size={12} color="#6e6e73" /><Text style={styles.manageListText}>管理</Text></Pressable>}
@@ -717,9 +753,30 @@ export default function App() {
           <View style={[styles.list, { gap: Math.round(9 * layoutScale) }]}>
             {loading ? <View style={styles.empty}><ListTodo size={30} color="#8e8d93" /><Text style={styles.emptyTitle}>正在读取待办…</Text></View> : (() => {
               const listTodos = visible.filter((todo) => selectedListId === 'all' || todo.listId === selectedListId)
-              return listTodos.length ? listTodos.map((todo) => <TodoItemCard key={todo.id} todo={todo} onToggle={(id) => run(store.toggle(id))} onEdit={setEditing} onDelete={confirmDelete} />) : <View style={styles.empty}><ListTodo size={32} color="#8e8d93" /><Text style={styles.emptyTitle}>{selectedList ? `“${selectedList.name}”还没有待办` : filter === 'all' ? '暂无待办' : '此象限暂无待办'}</Text><Text style={styles.emptyText}>用一句话，轻松安排下一件事。</Text></View>
+              const pending = listTodos.filter((todo) => !todo.completed)
+              const done = listTodos.filter((todo) => todo.completed)
+                .sort((a, b) => Date.parse(b.completedAt ?? b.updatedAt) - Date.parse(a.completedAt ?? a.updatedAt))
+              const todayKey = dateKey(new Date())
+              const doneGroups = [
+                { label: '今天完成', items: done.filter((todo) => !todo.completedAt || dateKey(todo.completedAt) === todayKey) },
+                { label: '近 7 天完成', items: done.filter((todo) => !!todo.completedAt && dateKey(todo.completedAt) !== todayKey && Date.now() - Date.parse(todo.completedAt) <= 7 * 86_400_000) },
+                { label: '更早完成', items: done.filter((todo) => !!todo.completedAt && Date.now() - Date.parse(todo.completedAt) > 7 * 86_400_000) },
+              ].filter((group) => group.items.length > 0)
+              return <>
+                {pending.length ? pending.map((todo) => <TodoItemCard key={todo.id} todo={todo} onToggle={(id) => run(store.toggle(id))} onEdit={setEditing} onDelete={confirmDelete} />) : null}
+                {done.length > 0 && <Pressable style={styles.completedHeader} onPress={() => { const next = !showCompleted; setShowCompleted(next); void AsyncStorage.setItem('focusnotes.showCompleted', String(next)) }} accessibilityLabel={showCompleted ? '收起已完成' : '展开已完成'}>
+                  <Text style={styles.completedHeaderText}>已完成（{done.length}）</Text>
+                  <ChevronDown size={16} color="#6e6e73" style={showCompleted ? styles.chevronOpen : undefined} />
+                </Pressable>}
+                {showCompleted && doneGroups.map((group) => <View key={group.label} style={styles.completedGroup}>
+                  <Text style={styles.completedGroupTitle}>{group.label}</Text>
+                  {group.items.map((todo) => <TodoItemCard key={todo.id} todo={todo} onToggle={(id) => run(store.toggle(id))} onEdit={setEditing} onDelete={confirmDelete} />)}
+                </View>)}
+                {!pending.length && !done.length && <View style={styles.empty}><ListTodo size={32} color="#8e8d93" /><Text style={styles.emptyTitle}>{selectedList ? `“${selectedList.name}”还没有待办` : filter === 'all' ? '暂无待办' : '此象限暂无待办'}</Text><Text style={styles.emptyText}>用一句话，轻松安排下一件事。</Text></View>}
+              </>
             })()}
           </View>
+          {!!refreshNote && <Text style={styles.refreshNote}>{refreshNote}</Text>}
           <Text style={styles.localStatus}><Text style={styles.savedDot}>●</Text> 已保存在本机</Text>
           </ScrollView>
           <Pressable style={styles.fab} onPress={() => openNew()} accessibilityLabel="新建待办"><Plus size={27} color="#fff" /></Pressable>
@@ -916,6 +973,7 @@ export default function App() {
           <Text style={styles.syncNote}>云盘同步通过 Android 文件选择器访问你授权的云盘，不会把数据上传到 FocusNotes 服务器。</Text>
       </ScrollView>}
     </KeyboardAvoidingView>
+    <CountdownView visible={countdownOpen} todos={todos} onClose={() => setCountdownOpen(false)} onEdit={(todo) => { setCountdownOpen(false); setEditing(todo) }} />
     {editing && <EditTodoModal
       todo={editing === 'new' ? undefined : editing}
       lists={activeLists}
@@ -955,11 +1013,11 @@ const styles = StyleSheet.create({
   giteeLabel: { width: 48, color: '#8e8d93', fontSize: 11 },
   giteeInput: { flex: 1, minHeight: 40, paddingHorizontal: 12, color: '#1d1d1f', fontSize: 13, borderRadius: 9, backgroundColor: '#f5f5f7' },
   giteeActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  giteeSave: { minHeight: 38, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#0071e3' },
+  giteeSave: { minHeight: 44, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#0071e3' },
   giteeSaveText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  giteeAction: { minHeight: 38, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#f5f5f7' },
+  giteeAction: { minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#f5f5f7' },
   giteeActionText: { color: '#0071e3', fontSize: 12 },
-  giteeNote: { marginTop: 8, color: '#8e8d93', fontSize: 10 },
+  giteeNote: { marginTop: 8, color: '#6e6e73', fontSize: 12 },
   sliderScale: { flexDirection: 'row', justifyContent: 'space-between', color: '#8e8d93', fontSize: 10 },
   contentCompact: { paddingBottom: 76 },
   contentSpacious: { paddingBottom: 120 },
@@ -969,12 +1027,12 @@ const styles = StyleSheet.create({
   introText: { flex: 1 },
   eyebrow: { color: '#0071e3', fontSize: 10, fontWeight: '700', letterSpacing: 1.6 },
   title: { marginTop: 5, color: '#1d1d1f', fontSize: 32, fontWeight: '600', lineHeight: 38, letterSpacing: -1.1 },
-  subtitle: { marginTop: 7, color: '#6e6e73', fontSize: 12, lineHeight: 18 },
+  subtitle: { marginTop: 7, color: '#6e6e73', fontSize: 13, lineHeight: 19 },
   filters: { gap: 6, paddingVertical: 18 },
   tabsBar: { flexDirection: 'row', position: 'relative', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   tabSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   tabPill: { position: 'absolute', left: 16, top: 10, bottom: 10, borderRadius: 14 },
-  tabInner: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 14 },
+  tabInner: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 14 },
   tabInnerActive: {},
   tabsLayer: { flexGrow: 0 },
   pager: { flex: 1 },
@@ -988,35 +1046,36 @@ const styles = StyleSheet.create({
   tabTextSelected: { color: '#0071e3', fontWeight: '600' },
   listPickerHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 1, marginBottom: 8 },
   listPickerHeaderCompact: { marginBottom: 3 },
-  listPickerTitle: { color: '#8e8d93', fontSize: 11, fontWeight: '600', letterSpacing: .5 },
-  manageList: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7 },
-  manageListText: { color: '#6e6e73', fontSize: 10 },
-  addListText: { color: '#0071e3', fontSize: 10, fontWeight: '600' },
+  listPickerTitle: { color: '#6e6e73', fontSize: 12, fontWeight: '600', letterSpacing: .5 },
+  manageList: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7 },
+  manageListText: { color: '#6e6e73', fontSize: 12 },
+  addListText: { color: '#0071e3', fontSize: 12, fontWeight: '600' },
   listPills: { gap: 7, paddingBottom: 14 },
   listPillsCompact: { paddingBottom: 8 },
-  listPill: { minHeight: 35, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, borderWidth: 1, borderColor: '#e5e5ea', borderRadius: 18, backgroundColor: '#fff' },
+  listPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, borderWidth: 1, borderColor: '#e5e5ea', borderRadius: 18, backgroundColor: '#fff' },
   listPillSelected: { borderColor: '#a8ceff', backgroundColor: '#eef6ff' },
   listPillDot: { width: 7, height: 7, borderRadius: 4 },
-  listPillText: { maxWidth: 112, color: '#6e6e73', fontSize: 11 },
+  listPillText: { maxWidth: 112, color: '#6e6e73', fontSize: 12 },
   listPillTextSelected: { color: '#0071e3', fontWeight: '600' },
-  listPillCount: { color: '#a1a1aa', fontSize: 9 },
-  filter: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 14, borderRadius: 19 },
+  listPillCount: { color: '#6e6e73', fontSize: 11 },
+  filter: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 14, borderRadius: 19 },
   filterSelected: { backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: .06, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   filterDot: { width: 6, height: 6, borderRadius: 3 },
-  filterText: { color: '#6e6e73', fontSize: 12 },
+  filterText: { color: '#6e6e73', fontSize: 13 },
   filterTextSelected: { color: '#1d1d1f', fontWeight: '600' },
   list: { gap: 9 },
   listSpacious: { gap: 14 },
   empty: { minHeight: 180, alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { marginTop: 12, color: '#48484a', fontSize: 15, fontWeight: '600' },
   emptyText: { marginTop: 7, color: '#8e8d93', fontSize: 12 },
-  localStatus: { marginTop: 22, color: '#8e8d93', fontSize: 10, textAlign: 'center' },
+  refreshNote: { marginTop: 12, color: '#0071e3', fontSize: 12, textAlign: 'center' },
+  localStatus: { marginTop: 22, color: '#6e6e73', fontSize: 12, textAlign: 'center' },
   savedDot: { color: '#30a46c' },
   dataCard: { gap: 4, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
   settingsCard: { gap: 12, marginBottom: 14, padding: 16, borderRadius: 16, backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: .04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   settingsCardTitle: { color: '#1d1d1f', fontSize: 15, fontWeight: '600' },
   providerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
-  providerChip: { minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: '#d1d1d6', borderRadius: 19, backgroundColor: '#fff' },
+  providerChip: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: '#d1d1d6', borderRadius: 19, backgroundColor: '#fff' },
   providerChipActive: { borderColor: '#0071e3', backgroundColor: '#eaf3ff' },
   providerText: { color: '#6e6e73', fontSize: 12, fontWeight: '600' },
   providerTextActive: { color: '#0071e3' },
@@ -1032,7 +1091,7 @@ const styles = StyleSheet.create({
   layoutSettings: { gap: 11, paddingBottom: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e5ea' },
   densityOptions: { flexDirection: 'row', gap: 8 },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  densityButton: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 17, backgroundColor: '#f5f5f7' },
+  densityButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 17, backgroundColor: '#f5f5f7' },
   densityButtonSelected: { backgroundColor: '#eaf3ff' },
   densityText: { color: '#6e6e73', fontSize: 11 },
   densityTextSelected: { color: '#0071e3', fontWeight: '600' },
@@ -1043,9 +1102,19 @@ const styles = StyleSheet.create({
   dataAction: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#f0f0f2' },
   actionText: { flex: 1 },
   actionTitle: { color: '#1d1d1f', fontSize: 13, fontWeight: '600' },
-  actionHint: { marginTop: 4, color: '#8e8d93', fontSize: 10, lineHeight: 14 },
+  actionHint: { marginTop: 4, color: '#6e6e73', fontSize: 12, lineHeight: 17 },
   calendarOption: { marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   calendarOptionText: { flex: 1 },
   syncNote: { marginTop: 12, color: '#8e8d93', fontSize: 10, lineHeight: 15 },
+  countdownEntry: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, borderRadius: 16, backgroundColor: '#eef6ff' },
+  countdownEntryText: { flex: 1, minWidth: 0 },
+  countdownEntryTitle: { color: '#1d1d1f', fontSize: 14, fontWeight: '600' },
+  countdownEntryHint: { marginTop: 3, color: '#6e6e73', fontSize: 12 },
+  countdownEntryArrow: { color: '#0071e3', fontSize: 18, fontWeight: '600' },
+  completedHeader: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, paddingHorizontal: 4 },
+  completedHeaderText: { color: '#6e6e73', fontSize: 14, fontWeight: '600' },
+  chevronOpen: { transform: [{ rotate: '180deg' }] },
+  completedGroup: { gap: 8, marginTop: 8, padding: 12, borderRadius: 16, backgroundColor: '#f5f5f7' },
+  completedGroupTitle: { color: '#6e6e73', fontSize: 12, fontWeight: '600', letterSpacing: .3 },
   fab: { position: 'absolute', right: 22, bottom: 28, width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 28, backgroundColor: '#0071e3', shadowColor: '#0071e3', shadowOpacity: .3, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
 })

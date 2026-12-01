@@ -28,7 +28,7 @@ export function QuadrantView({ tasks, onToggle, onEdit, onUpdate }: QuadrantView
 
   return (
     <div className="quadrant-view">
-      <div className="quadrant-directions"><span>重要程度 →</span><span>紧急程度 ↑</span></div>
+      <div className="quadrant-directions"><span>重要程度 ←</span><span>紧急程度 ↑</span></div>
       <div className="quadrant-grid">
         {QUADRANT_GRID_ORDER.map((quadrant) => {
           const meta = QUADRANTS[quadrant]

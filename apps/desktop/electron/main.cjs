@@ -2,11 +2,13 @@ const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, Notification, dial
 const path = require('node:path')
 const fs = require('node:fs')
 const { randomUUID } = require('node:crypto')
-const { execFile } = require('node:child_process')
+const { execFile, execFileSync } = require('node:child_process')
+const maintenance = require('./maintenance.cjs')
 const { glassWallpaper } = require('./wallpaper.cjs')
 const { initBackground, getBackground, setBackgroundMode, pickBackground, clearBackground } = require('./background.cjs')
 
 const development = !app.isPackaged
+const launchHidden = process.argv.includes('--hidden')
 app.setName(development ? 'FocusNotes Dev' : 'FocusNotes')
 app.setPath('userData', path.join(app.getPath('appData'), app.getName()))
 app.setAppUserModelId(development ? 'com.focusnotes.desktop.dev' : 'com.focusnotes.desktop')
@@ -38,6 +40,7 @@ if (!gotLock) {
 
 let mainWindow = null
 let widgetWindow = null
+let widgetSettingsWindow = null
 let tray = null
 let isQuitting = false
 let trayHintShown = false
@@ -49,8 +52,12 @@ let dataDirFallback = false
 
 function resolveDataDir() {
   if (!app.isPackaged) return path.join(__dirname, '..', 'data-dev')
-  const exeDir = path.dirname(app.getPath('exe'))
-  const candidate = path.join(exeDir, 'FocusNotesData')
+  const candidate = maintenance.resolveDesktopDataDir({
+    packaged: app.isPackaged,
+    appData: app.getPath('appData'),
+    installDir: path.dirname(app.getPath('exe')),
+    devDir: path.join(__dirname, '..', 'data-dev'),
+  })
   try {
     fs.mkdirSync(candidate, { recursive: true })
     const probe = path.join(candidate, '.write-probe')
@@ -59,8 +66,69 @@ function resolveDataDir() {
     return candidate
   } catch {
     dataDirFallback = true
-    return path.join(app.getPath('userData'), 'FocusNotesData')
+    const fallback = path.join(app.getPath('temp'), 'FocusNotes', 'FocusNotesData')
+    fs.mkdirSync(fallback, { recursive: true })
+    return fallback
   }
+}
+
+/** 覆盖安装不会删 Roaming；这里只负责把旧安装目录里的数据搬过来。 */
+function registeredInstallDirs() {
+  if (process.platform !== 'win32') return []
+  try {
+    const output = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s'], {
+      encoding: 'utf8', timeout: 3000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+    })
+    const dirs = []
+    let displayName = ''
+    for (const line of output.split(/\r?\n/)) {
+      const key = line.match(/^HKEY_CURRENT_USER\\\S+/)
+      if (key) { displayName = ''; continue }
+      const name = line.match(/DisplayName\s+REG_SZ\s+(.+)$/)
+      if (name) displayName = name[1].trim()
+      const location = line.match(/InstallLocation\s+REG_SZ\s+(.+)$/)
+      if (location && /focusnotes/i.test(displayName)) dirs.push(location[1].trim())
+    }
+    return dirs
+  } catch {
+    return []
+  }
+}
+
+function copyLegacyTree(source, target, stamp) {
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    if (entry.name.startsWith('.write-probe')) continue
+    const from = path.join(source, entry.name)
+    const to = path.join(target, entry.name)
+    if (entry.isDirectory()) {
+      copyLegacyTree(from, to, stamp)
+      continue
+    }
+    const dest = maintenance.migrationTarget(to, true, fs.existsSync(to), stamp)
+    if (!dest) continue
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.copyFileSync(from, dest)
+  }
+}
+
+function restoreLegacyDataDir() {
+  if (!app.isPackaged) return
+  try {
+    const stamp = Date.now().toString(36)
+    const regs = registeredInstallDirs()
+    const localAppData = process.env.LOCALAPPDATA || path.join(path.dirname(app.getPath('appData')), 'Local')
+    const candidates = maintenance.legacyDataDirs({
+      target: dataDir,
+      installDir: path.dirname(app.getPath('exe')),
+      registered: regs[0] ?? '',
+      defaultInstallDir: maintenance.defaultInstallDir(localAppData),
+    })
+    for (const source of candidates) {
+      try {
+        if (fs.existsSync(source)) copyLegacyTree(source, dataDir, stamp)
+      } catch { /* 单个目录读取失败不影响启动 */ }
+    }
+  } catch { /* 迁移失败也必须允许应用正常启动 */ }
 }
 
 /* ── 记录档案：独立文件夹，一个档案一个 JSON ───────────────── */
@@ -340,6 +408,10 @@ function startSunSchedule() {
 
 /* ── 窗口与托盘 ──────────────────────────────────────────── */
 
+function appIcon() {
+  return nativeImage.createFromPath(path.join(__dirname, 'icon.png'))
+}
+
 function showWindow() {
   if (!mainWindow) { createWindow(); return }
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -379,6 +451,7 @@ function createWindow() {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
+    icon: appIcon(),
     backgroundMaterial: 'acrylic',
     alwaysOnTop: true,
     resizable: true,
@@ -394,7 +467,7 @@ function createWindow() {
   if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
   else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
 
-  mainWindow.once('ready-to-show', () => { mainWindow.center(); mainWindow.show() })
+  mainWindow.once('ready-to-show', () => { if (!launchHidden) { mainWindow.center(); mainWindow.show() } })
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault()
@@ -798,6 +871,7 @@ function createWidgetWindow() {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
+    icon: appIcon(),
     // Windows draws native acrylic outside the renderer's rounded clipping region.
     backgroundMaterial: 'none',
     resizable: true,
@@ -853,6 +927,39 @@ function createWidgetWindow() {
 
 let widgetShouldShow = false
 
+function createWidgetSettingsWindow() {
+  if (widgetSettingsWindow && !widgetSettingsWindow.isDestroyed()) {
+    if (widgetSettingsWindow.isMinimized()) widgetSettingsWindow.restore()
+    widgetSettingsWindow.show()
+    widgetSettingsWindow.focus()
+    return
+  }
+  widgetSettingsWindow = new BrowserWindow({
+    width: 460,
+    height: 640,
+    minWidth: 380,
+    minHeight: 480,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    backgroundMaterial: 'acrylic',
+    icon: appIcon(),
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  if (process.env.VITE_DEV_SERVER_URL) widgetSettingsWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}widget-settings.html`)
+  else widgetSettingsWindow.loadFile(path.join(__dirname, '../dist/widget-settings.html'))
+  widgetSettingsWindow.once('ready-to-show', () => { widgetSettingsWindow.show(); widgetSettingsWindow.focus() })
+  widgetSettingsWindow.on('closed', () => { widgetSettingsWindow = null })
+}
+
 function setWidgetVisible(visible) {
   widgetShouldShow = Boolean(visible)
   if (visible) {
@@ -902,7 +1009,7 @@ function registerIpc() {
     return pickBackground(mainWindow)
   })
   ipcMain.handle('background:clear', (event) => {
-    if (event.sender !== mainWindow?.webContents) return { ok: false }
+    if (event.sender !== mainWindow?.webContents && event.sender !== widgetSettingsWindow?.webContents) return { ok: false }
     return clearBackground()
   })
   ipcMain.handle('background:set-mode', (event, mode) => {
@@ -1074,13 +1181,10 @@ function registerIpc() {
     void applySnap()
   })
 
-  ipcMain.on('widget:open-settings', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
-      mainWindow.webContents.send('navigate:settings')
-    }
+  ipcMain.on('widget:open-settings', () => createWidgetSettingsWindow())
+  ipcMain.handle('widget:get-display-mode', () => ({ mode: savedWidgetDisplayMode }))
+  ipcMain.on('widget-settings:close', () => {
+    if (widgetSettingsWindow && !widgetSettingsWindow.isDestroyed()) widgetSettingsWindow.close()
   })
 
   ipcMain.handle('widget:sync', () => {
@@ -1498,6 +1602,33 @@ ipcMain.handle('ai:chat', async (_event, payload) => {
   } finally { clearTimeout(timeout) }
 })
 
+const launchArgs = maintenance.loginItemArgs()
+const readLaunchSettings = () => app.getLoginItemSettings(maintenance.loginItemReadOptions(launchArgs))
+
+ipcMain.handle('app:get-launch', () => {
+  try {
+    return { ok: true, enabled: readLaunchSettings().openAtLogin, error: '' }
+  } catch (error) {
+    return { ok: false, enabled: false, error: `读取开机自启状态失败：${String(error)}` }
+  }
+})
+
+ipcMain.handle('app:set-launch', (_event, enabled) => {
+  if (!app.isPackaged) return { ok: false, enabled: false, error: '开发环境不支持开机自启，请使用已安装版本。' }
+  try {
+    const wanted = Boolean(enabled)
+    app.setLoginItemSettings({ openAtLogin: wanted, args: launchArgs })
+    const actual = readLaunchSettings().openAtLogin
+    return {
+      ok: true,
+      enabled: actual,
+      error: actual === wanted ? '' : '系统未确认开机自启，可能被安全软件拦截。',
+    }
+  } catch (error) {
+    return { ok: false, enabled: false, error: `设置开机自启失败：${String(error)}` }
+  }
+})
+
 ipcMain.handle('app:version', () => app.getVersion())
 
 ipcMain.handle('ui:set-zoom', (_event, value) => {
@@ -1548,8 +1679,9 @@ ipcMain.handle('gitee:set', (_event, config) => {
 if (gotLock) {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null)
-    dataDir = resolveDataDir()
+        dataDir = resolveDataDir()
     ensureProfileDir()
+    restoreLegacyDataDir()
     migrateLegacyData()
     registerIpc()
     loadFired()

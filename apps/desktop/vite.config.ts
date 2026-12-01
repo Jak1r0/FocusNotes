@@ -10,7 +10,7 @@ export default defineConfig({
   server: { port: 5173, strictPort: true },
   build: {
     rollupOptions: {
-      input: { main: entry('index.html'), widget: entry('widget.html') },
+      input: { main: entry('index.html'), widget: entry('widget.html'), widgetSettings: entry('widget-settings.html') },
     },
   },
 })

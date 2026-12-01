@@ -261,3 +261,13 @@ describe('习惯与工作区', () => {
     expect(createDefaultExtras(now).lists).toHaveLength(7)
   })
 })
+
+describe('四象限网格方向', () => {
+  it('从左到右重要到不重要，从上到下紧急到不紧急', async () => {
+    const { QUADRANT_GRID_ORDER } = await import('../src/index')
+    expect(QUADRANT_GRID_ORDER).toEqual([
+      'important-urgent', 'not-important-urgent',
+      'important-not-urgent', 'not-important-not-urgent',
+    ])
+  })
+})

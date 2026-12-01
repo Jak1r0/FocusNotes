@@ -12,6 +12,12 @@ export const QUADRANTS: Record<Quadrant, { label: string; shortLabel: string; co
   'not-important-not-urgent': { label: '不重要不紧急', shortLabel: '不紧急 · 不重要', color: '#8e8d93' },
 }
 
+/** 网格行优先顺序：左→右重要到不重要，上→下紧急到不紧急。 */
+export const QUADRANT_GRID_ORDER: readonly Quadrant[] = [
+  'important-urgent', 'not-important-urgent',
+  'important-not-urgent', 'not-important-not-urgent',
+]
+
 export function getQuadrant(todo: Pick<TodoItem, 'important' | 'urgent'>): Quadrant {
   if (todo.important && todo.urgent) return 'important-urgent'
   if (todo.important) return 'important-not-urgent'

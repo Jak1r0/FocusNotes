@@ -10,7 +10,7 @@ import {
   ThemedTextInput as TextInput,
   ThemedView as View,
 } from '../theme'
-import { CalendarPlus, X } from 'lucide-react-native'
+import { CalendarHeart, CalendarPlus, X } from 'lucide-react-native'
 import type { TodoDraft, TodoItem, TodoList } from '@focusnotes/core'
 import { DueField } from './DueField'
 
@@ -34,6 +34,7 @@ export function EditTodoModal({ todo, lists, defaultListId, defaultDueAt, defaul
   )
   const [important, setImportant] = useState(todo?.important ?? false)
   const [urgent, setUrgent] = useState(todo?.urgent ?? false)
+  const [anniversary, setAnniversary] = useState(todo?.tags.includes('纪念日') ?? false)
   const [listId, setListId] = useState(todo?.listId ?? defaultListId ?? 'inbox')
   const [saving, setSaving] = useState(false)
   const [calendarBusy, setCalendarBusy] = useState(false)
@@ -43,7 +44,7 @@ export function EditTodoModal({ todo, lists, defaultListId, defaultDueAt, defaul
   async function save() {
     if (!title.trim()) { setError('请输入待办标题。'); return }
     setSaving(true)
-    try { await onSave({ title, notes, dueAt, reminderMinutesBefore: dueAt ? reminderMinutesBefore : null, important, urgent, listId }); onClose() }
+    try { await onSave({ title, notes, dueAt, reminderMinutesBefore: dueAt ? reminderMinutesBefore : null, important, urgent, listId, tags: anniversary ? ['纪念日'] : [] }); onClose() }
     catch (reason) { setError(reason instanceof Error ? reason.message : '保存失败。') }
     finally { setSaving(false) }
   }
@@ -89,6 +90,7 @@ export function EditTodoModal({ todo, lists, defaultListId, defaultDueAt, defaul
           <Text style={styles.label}>四象限</Text><View style={styles.priorities}>
             <Pressable style={[styles.chip, important && styles.important]} onPress={() => setImportant(!important)}><Text style={[styles.chipText, important && styles.importantText]}>重要</Text></Pressable>
             <Pressable style={[styles.chip, urgent && styles.urgent]} onPress={() => setUrgent(!urgent)}><Text style={[styles.chipText, urgent && styles.urgentText]}>紧急</Text></Pressable>
+            <Pressable style={[styles.chip, anniversary && styles.anniversary]} onPress={() => setAnniversary(!anniversary)} accessibilityLabel="标记为纪念日"><CalendarHeart size={14} color={anniversary ? '#fff' : '#8e8d93'} /><Text style={[styles.chipText, anniversary && styles.anniversaryText]}>纪念日</Text></Pressable>
           </View>
           {!!error && <Text style={styles.error}>{error}</Text>}
           <Pressable style={styles.save} onPress={() => void save()} disabled={saving}>{saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>保存待办</Text>}</Pressable>
@@ -132,6 +134,8 @@ const styles = StyleSheet.create({
   importantText: { color: '#b25000' },
   urgent: { borderColor: '#ff6961', backgroundColor: '#fff0ef' },
   urgentText: { color: '#d70015' },
+  anniversary: { borderColor: '#ff9f0a', backgroundColor: '#ff9f0a' },
+  anniversaryText: { color: '#fff' },
   error: { marginTop: 16, color: '#d70015', fontSize: 13 },
   save: { minHeight: 50, marginTop: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#0071e3' },
   saveText: { color: '#fff', fontSize: 16, fontWeight: '600' },
