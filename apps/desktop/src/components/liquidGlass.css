@@ -14,6 +14,10 @@
   --glass-interaction-ease: cubic-bezier(.22,.8,.25,1);
   --glass-interaction-light: color-mix(in srgb, var(--liquid-highlight) 38%, white);
   --glass-focus: color-mix(in srgb, var(--accent) 66%, var(--text));
+  --glass-control-rim: color-mix(in srgb, var(--liquid-highlight) 48%, transparent);
+  --glass-control-shade: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-control-bevel: inset 0 1px 0 var(--glass-control-rim), inset 0 -1px 0 var(--glass-control-shade);
+  --glass-tooltip-fill: color-mix(in srgb, var(--surface) 95%, transparent);
   --liquid-panel-rim: inset 0 1px 0 color-mix(in srgb, var(--liquid-highlight) 60%, transparent),
     inset 0 -1px 0 color-mix(in srgb, var(--liquid-highlight) 23%, transparent);
   --liquid-panel-glint: linear-gradient(150deg,
@@ -43,22 +47,42 @@
 }
 
 .app-shell.effect-liquid :is(.topbar-actions, .mini-actions, .quick-add-field) {
-  --liquid-edge: color-mix(in srgb, var(--liquid-highlight) calc(52% + 48% * var(--liquid-strength, .5)), transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  border: 1px solid var(--liquid-panel-border);
   background:
     radial-gradient(ellipse at var(--artwork-glint-origin, 18% 0%),
-      color-mix(in srgb, var(--liquid-highlight) calc(8% + 40% * var(--liquid-strength, .5)), transparent), transparent 68%),
+      color-mix(in srgb, var(--liquid-highlight) calc(8% + 22% * var(--liquid-strength, .5)), transparent), transparent 68%),
     var(--liquid-surface);
   backdrop-filter: var(--liquid-filter);
-  box-shadow:
-    inset 0 1px 0 var(--liquid-edge),
-    inset 0 -1px 0 color-mix(in srgb, var(--liquid-highlight) calc(12% + 40% * var(--liquid-strength, .5)), transparent),
-    var(--shadow-sm);
+  box-shadow: var(--glass-control-bevel), var(--shadow-sm);
 }
 
 .app-shell.effect-liquid :is(.topbar-actions, .mini-actions) {
   border-radius: 999px;
   padding: 2px 4px;
+}
+
+.app-shell.effect-liquid .topbar-actions[data-glass-ready] {
+  border-color: transparent;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.topbar-actions[data-lg-tone='light'] {
+  --toolbar-glass-ink: #33434a;
+}
+
+.topbar-actions[data-lg-tone='dark'] {
+  --toolbar-glass-ink: #edf4f5;
+}
+
+.app-shell.effect-liquid .topbar-actions[data-glass-ready] .icon-button:not(.danger-hover:hover) {
+  color: var(--toolbar-glass-ink, var(--text));
+  transition-property: background, transform;
+}
+
+.app-shell.effect-liquid .topbar-actions[data-glass-ready] .topbar-divider {
+  background: color-mix(in srgb, var(--toolbar-glass-ink, var(--text)) 26%, transparent);
 }
 
 .app-shell.effect-liquid .topbar:has(.topbar-actions .icon-button:is(:hover, :focus-visible)) {
@@ -96,8 +120,7 @@
   background: radial-gradient(ellipse at var(--glass-spot),
     color-mix(in srgb, var(--glass-interaction-light) 39%, transparent), transparent 78%),
     color-mix(in srgb, var(--surface) 22%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-interaction-light) 66%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--text) 13%, transparent), 0 2px 5px rgb(0 0 0 / 11%);
+  box-shadow: var(--glass-control-bevel);
   transform: scale(.92);
 }
 
@@ -127,7 +150,7 @@
   border: 1px solid var(--liquid-panel-border);
   border-radius: 999px;
   color: var(--text);
-  background: var(--liquid-panel-glint), color-mix(in srgb, var(--surface) 95%, transparent);
+  background: var(--liquid-panel-glint), var(--glass-tooltip-fill);
   backdrop-filter: blur(10px);
   box-shadow: var(--liquid-panel-rim), var(--shadow-sm);
   font-size: 11px;
@@ -162,14 +185,14 @@
 
 .app-shell.effect-liquid .quick-add-field:focus-within {
   border-color: var(--glass-focus);
-  box-shadow: inset 0 1px 0 var(--liquid-edge), inset 0 -1px 0 color-mix(in srgb, var(--glass-focus) 16%, transparent),
+  box-shadow: var(--glass-control-bevel),
     0 0 0 1px color-mix(in srgb, var(--glass-focus) 21%, transparent), var(--shadow-sm);
 }
 
 .app-shell.effect-liquid .quick-submit:enabled:hover {
   color: var(--accent);
   background: color-mix(in srgb, var(--glass-interaction-light) 24%, var(--accent-soft));
-  box-shadow: inset 0 1px 0 var(--liquid-edge);
+  box-shadow: var(--glass-control-bevel);
 }
 
 :root[data-motion='off'] .app-shell.effect-liquid :is(.topbar-actions .icon-button, .quick-add-field, .glass-nav-control) {
@@ -204,7 +227,7 @@
 .app-shell.effect-liquid .glass-nav-control.active {
   background: linear-gradient(155deg, color-mix(in srgb, var(--glass-interaction-light) 21%, transparent), transparent 74%),
     color-mix(in srgb, var(--liquid-navigation-selection) 76%, transparent);
-  box-shadow: inset 0 1px 0 var(--liquid-navigation-edge), inset 0 -1px 0 color-mix(in srgb, var(--text) 9%, transparent);
+  box-shadow: var(--glass-control-bevel);
 }
 
 .app-shell.effect-liquid :is(.rail-button, .side-row, .tag-chip, .side-heading .icon-ghost):not(.active):hover {
@@ -214,8 +237,7 @@
 .app-shell.effect-liquid .glass-nav-control::before {
   background: radial-gradient(ellipse var(--glass-nav-spot-width, 90%) 100% at var(--glass-spot),
     color-mix(in srgb, var(--glass-interaction-light) 41%, transparent), transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-interaction-light) 53%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--text) 10%, transparent), 0 2px 5px rgb(0 0 0 / 7%);
+  box-shadow: var(--glass-control-bevel);
   transform: scale(.97);
 }
 
@@ -252,7 +274,7 @@
 .app-shell.effect-liquid .icon-rail [data-tooltip]::after {
   border-color: var(--liquid-panel-border);
   border-radius: 999px;
-  background: var(--liquid-panel-glint), color-mix(in srgb, var(--surface) 95%, transparent);
+  background: var(--liquid-panel-glint), var(--glass-tooltip-fill);
   box-shadow: var(--liquid-panel-rim), var(--shadow-sm);
   backdrop-filter: blur(10px);
 }
@@ -305,7 +327,7 @@
   box-shadow: inset 0 1px 0 var(--liquid-navigation-edge);
 }
 
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .app-shell.effect-liquid :is(.topbar-actions, .mini-actions, .quick-add-field) {
     background: var(--surface);
     backdrop-filter: none;

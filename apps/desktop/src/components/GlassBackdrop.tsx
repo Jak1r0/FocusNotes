@@ -20,9 +20,8 @@ export function GlassBackdrop({ blur, mode = 'system', image = null, artwork = n
       window.removeEventListener('focus', update)
     }
   }, [mode])
-  const system = !artwork && (mode === 'system' || (mode === 'image' && !image))
   const backgroundImage = mode === 'wallpaper' ? wallpaper : mode === 'image' ? image : null
-  return <div aria-hidden="true" className={`glass-backdrop${system ? ' system' : ''}`} style={{
+  return <div aria-hidden="true" className="glass-backdrop" style={{
     '--glass-blur': `${blur}px`,
     '--artwork-image': artwork ? `url("${new URL(artwork, document.baseURI).href}")` : undefined,
     backgroundImage: !artwork && backgroundImage ? `url("${backgroundImage}")` : undefined,

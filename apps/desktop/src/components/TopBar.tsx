@@ -1,5 +1,6 @@
 import { Minus, PanelLeftClose, PanelLeftOpen, Search, Settings2, X } from 'lucide-react'
 import { updateGlassPointer } from '../glassInteraction'
+import { useToolbarGlass } from './useToolbarGlass'
 
 interface TopBarProps {
   title: string
@@ -7,6 +8,10 @@ interface TopBarProps {
   sidebarVisible: boolean
   sidebarAvailable: boolean
   liquid: boolean
+  dark: boolean
+  glassBackdrop: string
+  liquidStrength: number
+  glassMotion: boolean
   onToggleSidebar: () => void
   onSearch: () => void
   onSettings: () => void
@@ -14,7 +19,13 @@ interface TopBarProps {
   onClose: () => void
 }
 
-export function TopBar({ title, subtitle, sidebarVisible, sidebarAvailable, liquid, onToggleSidebar, onSearch, onSettings, onMinimize, onClose }: TopBarProps) {
+export function TopBar({ title, subtitle, sidebarVisible, sidebarAvailable, liquid, dark, glassBackdrop, liquidStrength, glassMotion, onToggleSidebar, onSearch, onSettings, onMinimize, onClose }: TopBarProps) {
+  const toolbar = useToolbarGlass(liquid, {
+    appearance: dark ? 'dark' : 'light',
+    backdrop: glassBackdrop,
+    tintAmount: 1 - liquidStrength / 100,
+    specular: glassMotion,
+  })
   const SidebarIcon = sidebarVisible ? PanelLeftClose : PanelLeftOpen
   const sidebarLabel = sidebarVisible ? '收起清单栏' : '展开清单栏'
   const hint = (label: string) => liquid
@@ -32,7 +43,7 @@ export function TopBar({ title, subtitle, sidebarVisible, sidebarAvailable, liqu
           <p>{subtitle}</p>
         </div>
       </div>
-      <div className="topbar-actions">
+      <div className="topbar-actions" ref={toolbar}>
         <button className="icon-button" onClick={onSearch} {...hint('搜索（Ctrl+K）')} aria-label="搜索" aria-keyshortcuts="Control+K">
           <Search size={17} />
         </button>

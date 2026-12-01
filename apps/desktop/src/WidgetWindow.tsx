@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Bot, CalendarDays, Check, Flame, LayoutGrid, ListTodo, Lock, MoreHorizontal, Pin, Plus, RefreshCw, Settings2, Timer, Unlock, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Bot, CalendarDays, Check, Ellipsis, Flame, LayoutGrid, ListTodo, Lock, LockOpen, Pin, Plus, Power, RefreshCw, Settings2, Timer } from 'lucide-react'
 import {
   QUADRANTS,
   addDays,
@@ -47,8 +47,8 @@ function daysUntil(dueAt: string, today: string): number {
   return Math.ceil((target - base) / 86_400_000)
 }
 
-function Section({ kind, children, onOpen, onOrder, onPin, pinned, first, last }: {
-  kind: WidgetKind; children: ReactNode; onOpen: (kind: WidgetKind) => void
+function Section({ kind, children, onOpen, tools, onOrder, onPin, pinned, first, last }: {
+  kind: WidgetKind; children: ReactNode; onOpen: (kind: WidgetKind) => void; tools?: ReactNode
   onOrder?: (kind: WidgetKind, direction: -1 | 1) => void
   onPin?: (kind: WidgetKind) => void
   pinned?: boolean; first?: boolean; last?: boolean
@@ -60,12 +60,15 @@ function Section({ kind, children, onOpen, onOrder, onPin, pinned, first, last }
       <button className="widget-section-title" onClick={() => onOpen(kind)} title={`打开${meta.title}`}>
         <Icon size={10} /> {meta.title}
       </button>
-      <span className="widget-section-actions">
-        <button className="widget-section-icon" disabled={first} onClick={() => onOrder?.(kind, -1)} aria-label={`上移${meta.title}`} title="上移"><ArrowUp size={9} /></button>
-        <button className="widget-section-icon" disabled={last} onClick={() => onOrder?.(kind, 1)} aria-label={`下移${meta.title}`} title="下移"><ArrowDown size={9} /></button>
-        <button className={`widget-section-icon${pinned ? ' active' : ''}`} onClick={() => onPin?.(kind)} aria-label={`${pinned ? '取消置顶' : '置顶'}${meta.title}`} title={pinned ? '取消置顶' : '置顶'}><Pin size={9} /></button>
-        <button className="widget-section-open" onClick={() => onOpen(kind)} aria-label={`打开${meta.title}`}>↗</button>
-      </span>
+      <div className="widget-section-tools">
+        {tools}
+        <span className="widget-section-actions">
+          <button className="widget-section-icon" disabled={first} onClick={() => onOrder?.(kind, -1)} aria-label={`上移${META[kind].title}`} title="上移"><ArrowUp size={9} /></button>
+          <button className="widget-section-icon" disabled={last} onClick={() => onOrder?.(kind, 1)} aria-label={`下移${META[kind].title}`} title="下移"><ArrowDown size={9} /></button>
+          <button className={`widget-section-icon${pinned ? ' active' : ''}`} onClick={() => onPin?.(kind)} aria-label={`${pinned ? '取消置顶' : '置顶'}${META[kind].title}`} title={pinned ? '取消置顶' : '置顶'}><Pin size={9} /></button>
+        </span>
+        <button className="widget-section-open" onClick={() => onOpen(kind)} aria-label={`打开${META[kind].title}`}>↗</button>
+      </div>
     </header>
     <div className="widget-section-body">{children}</div>
   </section>
@@ -73,18 +76,70 @@ function Section({ kind, children, onOpen, onOrder, onPin, pinned, first, last }
 
 export function WidgetWindow() {
   const [data, setData] = useState<WidgetData | null>(null)
+  const [todayOnly, setTodayOnly] = useState(() => localStorage.getItem('focusnotes.widget.todayOnly') === 'true')
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [locked, setLocked] = useState(Boolean(data?.appearance.locked))
+  const [syncStatus, setSyncStatus] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const material = data?.appearance.material === 'classic' ? 'classic' : 'liquid'
 
   useEffect(() => {
-    const off = window.focusDesktop?.widget.onData(setData)
-    window.focusDesktop?.widget.read().then(setData).catch(() => undefined)
-    return off
+    const api = window.focusDesktop?.widget
+    let alive = true
+    let displayedDay: string | undefined
+    const receive = (value: WidgetData) => {
+      if (!alive) return
+      displayedDay = value.today
+      setData(value)
+    }
+    const refresh = () => { void api?.read().then(receive).catch(() => undefined) }
+    const off = api?.onData(receive)
+    refresh()
+    window.addEventListener('focus', refresh)
+    const timer = window.setInterval(() => {
+      if (dateKey(new Date()) !== displayedDay) refresh()
+    }, 30_000)
+    return () => {
+      alive = false
+      off?.()
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
   }, [])
+
+  useEffect(() => {
+    localStorage.setItem('focusnotes.widget.todayOnly', String(todayOnly))
+  }, [todayOnly])
+
+  useEffect(() => window.focusDesktop?.widget.onSyncStatus?.((status) => {
+    setSyncStatus(status)
+    setSyncing(false)
+  }), [])
+
+  useEffect(() => {
+    if (!syncStatus || syncing) return
+    const timeout = window.setTimeout(() => setSyncStatus(''), 3500)
+    return () => window.clearTimeout(timeout)
+  }, [syncStatus, syncing])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    menuRef.current?.querySelector<HTMLButtonElement>('.widget-menu button:enabled')?.focus()
+    const close = () => setMenuOpen(false)
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) close()
+    }
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('blur', close)
+    }
+  }, [menuOpen])
 
   useEffect(() => {
     const appearance = data?.appearance
@@ -114,7 +169,7 @@ export function WidgetWindow() {
 
   // 模块数量变化时调整窗口高度：单模块保持紧凑，多模块增高但始终小于完整窗口。
   useEffect(() => {
-    const height = Math.min(560, Math.max(216, 120 + kinds.length * 88))
+    const height = Math.min(560, Math.max(246, 150 + kinds.length * 88))
     window.focusDesktop?.widget.resize?.(260, height)
   }, [kinds.length])
 
@@ -125,7 +180,7 @@ export function WidgetWindow() {
     if (!clean || busy) return
     setBusy(true)
     try {
-      const result = await window.focusDesktop?.widget.add(clean)
+      const result = await window.focusDesktop?.widget.add(clean, todayOnly)
       if (result?.ok) { setTitle(''); setMessage('') }
       else setMessage(result?.error ?? '添加失败')
     } catch {
@@ -133,7 +188,7 @@ export function WidgetWindow() {
     } finally {
       setBusy(false)
     }
-  }, [title, busy])
+  }, [title, busy, todayOnly])
 
   const toggle = useCallback(async (id: string) => {
     try { await window.focusDesktop?.widget.toggle(id) } catch { setMessage('同步失败') }
@@ -176,38 +231,98 @@ export function WidgetWindow() {
 
   const todayDate = useMemo(() => (data ? startOfDay(new Date(`${data.today}T00:00:00`)) : startOfDay(new Date())), [data])
 
+  const locked = Boolean(data?.appearance.locked)
+  const LockIcon = locked ? LockOpen : Lock
+  const dismissMenu = () => {
+    setMenuOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const sync = () => {
+    dismissMenu()
+    const request = window.focusDesktop?.widget.command
+    if (!request) return
+    setSyncing(true)
+    setSyncStatus('正在同步…')
+    request('sync')
+  }
+
   return <div className="widget-window" data-material={material}>
     <header className="widget-grip">
       <span className="widget-motto" title={motto}>{motto}</span>
-      <button className="widget-more" onClick={() => setMenuOpen((value) => !value)} aria-label="小部件菜单" aria-expanded={menuOpen}><MoreHorizontal size={12} /></button>
-      {menuOpen && <div className="widget-menu" role="menu">
-        <button role="menuitem" onClick={() => { setMenuOpen(false); void window.focusDesktop?.widget.sync?.() }}><RefreshCw size={11} /> 同步</button>
-        <button role="menuitem" onClick={() => { setMenuOpen(false); window.focusDesktop?.widget.openSettings?.() }}><Settings2 size={11} /> 选项</button>
-        <button role="menuitem" onClick={() => { const next = !locked; setLocked(next); window.focusDesktop?.widget.setLocked?.(next); setMenuOpen(false) }}>{locked ? <Lock size={11} /> : <Unlock size={11} />} {locked ? '解锁' : '锁定'}</button>
-        <button role="menuitem" onClick={() => window.focusDesktop?.widget.close()}><X size={11} /> 关闭</button>
-      </div>}
+      <div className="widget-menu-anchor" ref={menuRef} data-interactive onKeyDown={(event) => {
+        if (!menuOpen) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          dismissMenu()
+          return
+        }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.widget-menu button:enabled'))
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+          : event.key === 'ArrowDown' ? (index + 1) % buttons.length
+          : index <= 0 ? buttons.length - 1 : index - 1
+        event.preventDefault()
+        buttons[next]?.focus()
+      }} onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+      }}>
+        <button type="button" className="widget-menu-trigger" ref={triggerRef}
+          onClick={() => setMenuOpen((open) => !open)} aria-label="小部件操作"
+          aria-expanded={menuOpen} aria-controls="widget-commands">
+          <Ellipsis size={16} aria-hidden="true" />
+        </button>
+        <div className="widget-menu" id="widget-commands" role="group" aria-label="小部件操作" hidden={!menuOpen}>
+          <button type="button" onClick={sync} disabled={syncing}><RefreshCw size={14} aria-hidden="true" />同步</button>
+          <button type="button" onClick={() => { dismissMenu(); window.focusDesktop?.widget.command?.('settings') }}>
+            <Settings2 size={14} aria-hidden="true" />选项
+          </button>
+          <button type="button" disabled={!data} onClick={() => { dismissMenu(); window.focusDesktop?.widget.command?.('toggle-lock') }}>
+            <LockIcon size={14} aria-hidden="true" />{locked ? '解锁' : '锁定'}
+          </button>
+          <button type="button" onClick={() => { dismissMenu(); window.focusDesktop?.widget.close() }}>
+            <Power size={14} aria-hidden="true" />关闭
+          </button>
+        </div>
+      </div>
     </header>
 
     <div className="widget-scroll">
       {data?.completion && <div className="widget-completion-bar">
-        <span>今日完成 <strong>{data.completion.total}</strong></span>
-        <small>待办 {data.completion.tasks} · 习惯 {data.completion.habits} · 番茄 {data.completion.pomodoros}</small>
+        <span className="widget-completion-total">今日完成 <strong>{data.completion.total}</strong></span>
+        <div className="widget-completion-detail">
+          <span>待办 <b>{data.completion.tasks}</b></span>
+          <span>习惯 <b>{data.completion.habits}</b></span>
+          <span>番茄 <b>{data.completion.pomodoros}</b></span>
+        </div>
       </div>}
       {kinds.map((kind, index) => {
-        if (kind === 'tasks') return <Section key={kind} kind={kind} onOpen={openView} onOrder={(kind, direction) => void order(kind, direction)} onPin={(kind) => void togglePin(kind)} pinned={pinned === kind} first={index === 0} last={index === kinds.length - 1}>
-          {data?.items.length ? data.items.slice(0, 4).map((item) => (
-            <div key={item.id} className="widget-task">
-              <button className="widget-check" onClick={() => void toggle(item.id)} aria-label={`完成 ${item.title}`}><Check size={8} strokeWidth={3} /></button>
-              <span className="widget-task-title" title={item.title}>{item.title}</span>
-              <span className={`widget-task-time${item.overdue ? ' overdue' : ''}`}>{shortDue(item.dueAt, item.overdue, data.today)}</span>
+        if (kind === 'tasks') {
+          const items = (todayOnly ? data?.todayItems : data?.items) ?? []
+          return <Section key={kind} kind={kind} onOpen={openView} onOrder={(kind, direction) => void order(kind, direction)} onPin={(kind) => void togglePin(kind)} pinned={pinned === kind} first={index === 0} last={index === kinds.length - 1} tools={
+            <div className="widget-task-filter" role="group" aria-label="任务范围">
+              <button type="button" aria-pressed={!todayOnly} onClick={() => setTodayOnly(false)}>全部</button>
+              <button type="button" aria-pressed={todayOnly} onClick={() => setTodayOnly(true)}>今天</button>
             </div>
-          )) : <p className="widget-empty">暂无任务</p>}
-          <div className="widget-composer">
-            <input value={title} placeholder="添加任务…" onChange={(event) => setTitle(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') void add() }} />
-            <button onClick={() => void add()} disabled={busy || !title.trim()} aria-label="添加任务"><Plus size={11} /></button>
-          </div>
-        </Section>
+          }>
+            {items.length ? items.slice(0, 4).map((item) => (
+              <div key={item.id} className="widget-task">
+                <button className="widget-check" onClick={() => void toggle(item.id)} aria-label={`完成 ${item.title}`}><Check size={8} strokeWidth={3} /></button>
+                <span className="widget-task-title" title={item.title}>{item.title}</span>
+                <span className={`widget-task-time${item.overdue ? ' overdue' : ''}`}>{shortDue(item.dueAt, item.overdue, data?.today ?? dateKey(todayDate))}</span>
+              </div>
+            )) : <p className="widget-empty">{todayOnly ? '今天暂无待办' : '暂无任务'}</p>}
+            <div className="widget-composer">
+              <input value={title} placeholder={todayOnly ? undefined : '添加任务…'}
+                aria-label={todayOnly ? '添加今天的任务' : '添加任务'} onChange={(event) => setTitle(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') void add() }} />
+              <button onClick={() => void add()} disabled={busy || !title.trim()} aria-label="添加">
+                <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </div>
+          </Section>
+        }
 
         if (kind === 'calendar') return <Section key={kind} kind={kind} onOpen={openView} onOrder={(kind, direction) => void order(kind, direction)} onPin={(kind) => void togglePin(kind)} pinned={pinned === kind} first={index === 0} last={index === kinds.length - 1}>
           <div className="widget-agenda">
@@ -280,5 +395,6 @@ export function WidgetWindow() {
       })}
     </div>
     {message && <p className="widget-message" role="alert">{message}</p>}
+    {syncStatus && !message && <p className="widget-message" role="status">{syncStatus}</p>}
   </div>
 }

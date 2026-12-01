@@ -4,6 +4,7 @@ const { readFile, stat } = require('node:fs/promises')
 const path = require('node:path')
 
 let cached
+let cachedImage
 
 async function loadWallpaper() {
   const script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-ItemProperty -LiteralPath 'HKCU:\\Control Panel\\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper"
@@ -18,14 +19,22 @@ async function loadWallpaper() {
     try {
       const info = await stat(file)
       if (!info.isFile() || info.size > 32 * 1024 * 1024) continue
+      const { size, mtimeMs, ctimeMs } = info
+      if (cachedImage?.file === file && cachedImage.size === size
+        && cachedImage.mtimeMs === mtimeMs && cachedImage.ctimeMs === ctimeMs) {
+        return cachedImage.dataUrl
+      }
       const image = nativeImage.createFromBuffer(await readFile(file))
       if (image.isEmpty()) continue
       const { width, height } = image.getSize()
       const scale = Math.min(1, 1600 / Math.max(width, height))
       const resized = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) })
-      return 'data:image/jpeg;base64,' + resized.toJPEG(80).toString('base64')
+      const dataUrl = 'data:image/jpeg;base64,' + resized.toJPEG(80).toString('base64')
+      cachedImage = { file, size, mtimeMs, ctimeMs, dataUrl }
+      return dataUrl
     } catch { /* Solid colors and inaccessible wallpapers use the renderer fallback. */ }
   }
+  cachedImage = undefined
   return null
 }
 

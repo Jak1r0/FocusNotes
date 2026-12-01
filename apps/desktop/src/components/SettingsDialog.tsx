@@ -45,6 +45,7 @@ import { AiPanel } from './AiPanel'
 import { WidgetSettingsPanel } from './WidgetSettingsPanel'
 
 interface SettingsDialogProps {
+  initialSection?: Section
   theme: ThemeMode
   palette: PaletteId
   dark: boolean
@@ -155,7 +156,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Palette }[] = [
 ]
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const [section, setSection] = useState<Section>('general')
+  const [section, setSection] = useState<Section>(props.initialSection ?? 'general')
   const [version, setVersion] = useState('0.1.4')
   const [uiScale, setUiScale] = useState(() => {
     const saved = Number(localStorage.getItem('focusnotes.uiScale') ?? 1)
@@ -318,9 +319,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </div>
               <div className="settings-group">
                 <label className="settings-row">
-                  <span><strong>玻璃背景</strong><small>系统下层/桌面图像，或自定义图片</small></span>
+                  <span><strong>玻璃背景</strong><small>使用主题底色或自定义图片</small></span>
                   <select value={props.glassBackground} onChange={(event) => props.onGlassBackground(event.target.value as 'system' | 'image')}>
-                    <option value="system">系统下层模糊</option>
+                    <option value="system">主题底色</option>
                     <option value="image">自定义图片</option>
                   </select>
                 </label>

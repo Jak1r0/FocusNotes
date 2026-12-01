@@ -44,6 +44,8 @@ export type ThemeMode = 'system' | 'light' | 'dark' | 'sun'
 export type WindowEffect = import('@focusnotes/core').UiPreferences['windowEffect']
 export type WidgetDisplayMode = 'floating' | 'normal' | 'desktop'
 
+export type WidgetCommand = 'sync' | 'settings' | 'toggle-lock'
+
 export interface WidgetItem {
   id: string
   title: string
@@ -64,6 +66,7 @@ export interface WidgetData {
   today: string
   appearance: WidgetAppearance
   items: WidgetItem[]
+  todayItems: WidgetItem[]
   agendaCounts: Record<string, number>
   quadrantCounts: Record<import('@focusnotes/core').Quadrant, number>
   widgets: import('@focusnotes/core').WidgetKind[]
@@ -87,7 +90,6 @@ declare global {
   interface Window {
     focusDesktop?: {
       minimize(): void
-      setBackgroundMaterial(material: 'acrylic' | 'none'): void
       glassWallpaper(): Promise<string | null>
       background: {
         get(): Promise<{ image: string | null; mode: 'system' | 'image' }>
@@ -117,12 +119,16 @@ declare global {
       exportPersonal(kind: 'lists' | 'habits' | 'history' | 'all'): Promise<{ ok: boolean; message?: string; canceled?: boolean }>
       importPersonal(): Promise<{ ok: boolean; message?: string; canceled?: boolean }>
       widget: {
+        command(command: WidgetCommand): void
+        syncStatus(message: string): void
+        onCommand(callback: (command: WidgetCommand) => void): () => void
+        onSyncStatus(callback: (message: string) => void): () => void
         read(): Promise<WidgetData>
         toggle(id: string): Promise<{ ok: boolean; error?: string }>
         toggleHabit(habitId: string, day: string): Promise<{ ok: boolean; error?: string }>
         resize(width: number, height: number): void
         appearance(prefs: import('@focusnotes/core').WidgetPreferences & { motion?: import('./motion').MotionMode }): void
-        add(title: string): Promise<{ ok: boolean; id?: string; error?: string }>
+        add(title: string, todayOnly?: boolean): Promise<{ ok: boolean; id?: string; error?: string }>
         openMain(view?: string): void
         close(): void
         onData(callback: (data: WidgetData) => void): () => void
