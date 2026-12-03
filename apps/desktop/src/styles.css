@@ -979,7 +979,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .quadrant-panel > header svg { flex-shrink: 0; color: var(--text-soft); }
 .quadrant-panel h3 { flex: 1; margin: 0; color: var(--text); font-size: 12.5px; font-weight: 600; }
 .quadrant-count { color: var(--faint); font-size: 10px; }
-.quadrant-list { display: flex; flex: 1; flex-direction: column; gap: 5px; }
+.quadrant-list { display: flex; flex: 1; flex-direction: column; gap: 5px; container-type: inline-size; }
 .quadrant-empty { display: grid; flex: 1; place-items: center; margin: 0; color: var(--faint); font-size: 10.5px; border: 1px dashed var(--border); border-radius: 9px; }
 .quadrant-task { display: flex; align-items: center; gap: 7px; padding: 8px 9px; cursor: grab; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface-2); }
 .quadrant-task:active { cursor: grabbing; }
@@ -988,8 +988,12 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .mini-check:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .quadrant-task-main { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 0; text-align: left; border: 0; background: transparent; }
 .quadrant-task-main span { overflow: hidden; color: var(--text); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.quadrant-task-main small { flex: 0 0 auto; color: var(--faint); font-size: 9.5px; }
-.quadrant-task-main small.overdue { color: var(--danger); }
+.quadrant-task-main time { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.quadrant-task-main time.overdue { color: var(--danger); }
+@container (max-width: 240px) {
+  .quadrant-task-main { flex-direction: column; align-items: stretch; gap: 2px; }
+  .quadrant-task-main time { align-self: flex-end; max-width: 100%; overflow-wrap: anywhere; text-align: right; }
+}
 .quadrant-done { padding-top: 4px; }
 .quadrant-done-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .done-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 240px; padding: 4px 9px; overflow: hidden; color: var(--muted); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border); border-radius: 99px; background: transparent; }
