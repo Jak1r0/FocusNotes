@@ -37,15 +37,15 @@ FocusNotes 是一款面向 Windows 和 Android 的任务管理与专注工具，
 
 ### Android
 
-1. 下载 `FocusNotes-0.2.5.apk`。
+1. 下载 `FocusNotes-0.2.6.apk`。
 2. 按系统提示允许从当前来源安装应用。
 3. 首次启动时授予通知权限；需要提醒和主屏幕小组件时，同时允许自启动与后台运行。
 
 升级时请使用与已安装版本相同的签名。若更换签名，Android 会拒绝覆盖安装，请先导出备份再卸载重装。
 
-发布 APK 内嵌 APK Signature Scheme v1 / v2 / v3 签名，单文件即可完成签名校验与覆盖安装；本版本不再附带 `.idsig`。签名证书与 0.1.0 相同（SHA-256 `7a85…`），`versionCode` 13 可直接覆盖 0.2.4 及更早版本。APK SHA-256 为 `3836020c…`。Release 同时提供公钥证书 `FocusNotes-0.2.5-cert.pem` 与校验文件 `FocusNotes-0.2.5.apk.sha256`；私钥 keystore 不公开、不上传。
+发布 APK 内嵌 APK Signature Scheme v1 / v2 / v3 签名，单文件即可完成签名校验与覆盖安装；本版本不再附带 `.idsig`。签名证书与 0.1.0 相同（SHA-256 `7a85…`），`versionCode` 14 可直接覆盖 0.2.5 及更早版本。APK SHA-256 为 `3ea4f651…`。Release 同时提供公钥证书 `FocusNotes-0.2.6-cert.pem` 与校验文件 `FocusNotes-0.2.6.apk.sha256`；私钥 keystore 不公开、不上传。
 
-> 注意：0.2.5 的 `versionCode` 为 13，可从 0.2.4 或更早版本直接覆盖安装。若仍在使用 2.x 版本，请先导出 JSON 备份、卸载旧版后再安装。
+> 注意：0.2.6 的 `versionCode` 为 14，可从 0.2.5 或更早版本直接覆盖安装。若仍在使用 2.x 版本，请先导出 JSON 备份、卸载旧版后再安装。
 
 ## 配置
 
@@ -158,7 +158,7 @@ FocusNotes 默认将工作数据保存在设备本地。Android 云盘同步通�
 ## 已知限制
 
 - Android 习惯提醒时间当前仅保存，不发送通知。
-- Windows 安装包未做代码签名，SmartScreen 可能提示「未知发布者」。
+- Windows 安装包已用 FocusNotes 自签名证书签名并带 DigiCert 时间戳，但自签名证书不在微软 CA 信任列表内：在其他未导入该证书的电脑上，SmartScreen 仍可能提示「未知发布者」。如需彻底消除该提示，需购买 OV/EV 代码签名证书。仓库 `certs/FocusNotes-CodeSign.cer` 为公钥证书，可手动导入「受信任的根证书颁发机构」与「受信任的发布者」后再安装。
 - Gitee 同步以整文件提交，多设备并发仍可能产生冲突，需要重新拉取后再提交。
 - 系统 acrylic 玻璃背景依赖 Windows 11/支持的显卡驱动；不支持时会回退为半透明底色。
 
@@ -172,4 +172,4 @@ FocusNotes 默认将工作数据保存在设备本地。Android 云盘同步通�
 
 ## 版本
 
-当前 Windows 使用 **0.2.6**，Android 使用 **0.2.5**。
+当前 Windows 与 Android 均使用 **0.2.6**。

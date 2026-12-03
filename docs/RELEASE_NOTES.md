@@ -19,12 +19,15 @@
 
 ### 兼容性
 
-- 桌面端可从 0.2.5 覆盖安装，数据目录与档案格式不变；Android 侧版本号为 versionCode 14 / versionName 0.2.6，本轮未构建 APK。
+- 桌面端可从 0.2.5 覆盖安装，数据目录与档案格式不变；Android 侧版本号为 versionCode 14 / versionName 0.2.6，可从 0.2.5 覆盖安装（签名证书与旧版一致）。
 
 ### 发布产物与校验
 
-- Windows：`FocusNotes-Setup-0.2.6.exe`（NSIS 安装包，构建于 `apps/desktop/release-026`，80 MB，本地构建 SHA-256 `3444599806f46b075940fc7d329bdf78123f027d97bb5e9eaa73b429bff58c00`）。
-- 本轮代码已提交并推送至仓库，但**尚未发布 Release**；安装包为上一轮本地构建产物，正式发布前请重新构建并用 `npm run verify:release` 复核哈希与签名。
+- Windows：`FocusNotes-Setup-0.2.6.exe`（NSIS 安装包，80 MB，SHA-256 `917cd1bbf0a4455cbea3c2067fb163b09f81ef3d505155b3dbe88a3a869c633f`）。**已用 FocusNotes 自签名代码签名证书签名（RSA-3072 / SHA-256，证书 SHA-1 `40e9985d08366fe42370d679efea12b2c13c7a3f`，有效期至 2036-11-30），并用 DigiCert 时间戳服务签名。**
+- Android：`FocusNotes-0.2.6.apk`（versionCode 14 / versionName 0.2.6，v1 / v2 / v3 签名，证书 SHA-256 `7a851890d7d62edf66d08f7183846517cdcb98f6fc24fc23bfa87b2f2aa39c2b`，与旧版一致），SHA-256 `3ea4f6514fcb05f1b890b9d59bda3fd9376cc27d6295610fd31768c4b12b7655`；验签附件 `FocusNotes-0.2.6-cert.pem` 为公钥证书，私钥 keystore 不公开。
+- 两个平台的 SHA-256 校验文件分别为 `FocusNotes-Setup-0.2.6.exe.sha256` 与 `FocusNotes-0.2.6.apk.sha256`；`npm run verify:release` 全部通过。
+- **关于 Windows 代码签名证书**：本机生成了自签名证书并已签名安装包。自签名证书可以保证安装包未被篡改、在本机（已将证书导入「受信任的根证书颁发机构」与「受信任的发布者」）验证通过；但在**其他未导入该证书的电脑上**，SmartScreen 仍可能显示「未知发布者」——要消除该提示需要向 CA 购买 OV/EV 代码签名证书。仓库 `certs/FocusNotes-CodeSign.cer` 为公钥证书，需要时可手动导入信任。
+- 本轮代码已提交并推送至仓库，正在发布 Release。
 
 ## 0.2.5（Windows / Android）
 

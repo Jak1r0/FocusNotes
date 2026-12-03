@@ -1,0 +1,6 @@
+# Windows 代码签名证书（含私钥，绝不提交）
+*.pfx
+*.p12
+*.password
+.pfx-password
+generate-cert.ps1
