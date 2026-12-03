@@ -62,6 +62,27 @@ describe('旧目录迁移决策', () => {
   })
 })
 
+describe('桌面小部件开机自启状态', () => {
+  it('只有显式的布尔值才作为权威；旧版本没有该字段或字段损坏时返回 undefined 交给渲染端对账', () => {
+    expect(maintenance.normalizeWidgetEnabled({ widgetEnabled: false })).toBe(false)
+    expect(maintenance.normalizeWidgetEnabled({ widgetEnabled: true })).toBe(true)
+    expect(maintenance.normalizeWidgetEnabled({ displayMode: 'desktop' })).toBeUndefined()
+    expect(maintenance.normalizeWidgetEnabled({ widgetEnabled: 'no' })).toBeUndefined()
+    expect(maintenance.normalizeWidgetEnabled(null)).toBeUndefined()
+  })
+
+  it('写盘载荷只在有权威值时携带 widgetEnabled，不擅自把关闭的小部件打开', () => {
+    const payload = maintenance.widgetStatePayload({
+      displayMode: 'desktop', positions: {}, lastDisplayId: 1, widgetEnabled: false,
+    })
+    expect(payload.widgetEnabled).toBe(false)
+    expect(payload.displayMode).toBe('desktop')
+    expect(maintenance.widgetStatePayload({
+      displayMode: 'floating', positions: {}, lastDisplayId: 1, widgetEnabled: undefined,
+    }).widgetEnabled).toBeUndefined()
+  })
+})
+
 describe('手机端刷新指示', () => {
   it('只有主动拉取才显示刷新动画，自动上传不应触发', () => {
     expect(refreshIndicator(true, false)).toBe(true)

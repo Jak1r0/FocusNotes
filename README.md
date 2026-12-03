@@ -31,7 +31,7 @@ FocusNotes 是一款面向 Windows 和 Android 的任务管理与专注工具，
 
 ### Windows
 
-1. 从 [GitHub Releases](https://github.com/Jak1r0/FocusNotes/releases/latest) 下载 `FocusNotes-Setup-0.2.5.exe`。
+1. 从 [GitHub Releases](https://github.com/Jak1r0/FocusNotes/releases/latest) 下载 `FocusNotes-Setup-0.2.6.exe`。
 2. 运行安装包并按提示完成安装；首次启动时允许通知，以便接收待办与习惯提醒。
 3. 覆盖安装会保留本地数据。
 
@@ -49,7 +49,7 @@ FocusNotes 是一款面向 Windows 和 Android 的任务管理与专注工具，
 
 ## 配置
 
-- **外观**：设置页可切换浅色、深色或跟随系统。Android 还可拖动滑块调整字体大小与界面高度；桌面可调整字体族、颜色、动效强度与界面缩放。
+- **外观**：设置页可切换浅色、深色或跟随系统。桌面端提供 19 款主题（保留原有 7 款配色，新增 Apple、Linear、Raycast、Vercel、Stripe、Notion、Claude 暖纸、像素风、Nord、Solarized、终端绿、Gruvbox 共 12 款），统一切换配色、字体、圆角与阴影，可在设置页或小部件「··· → 主题」菜单切换，并随个人档案同步到其他设备；默认主题保持原有观感，老用户升级后界面不变。Android 还可拖动滑块调整字体大小与界面高度；桌面可调整字体族、颜色、动效强度与界面缩放。
 - **小组件**：桌面设置可选择毛玻璃、液态玻璃或经典材质，调整雾面透明度、模糊强度、字号与动效；玻璃背景使用系统下层 acrylic 模糊，或选择自定义图片。固定到桌面后会记住每个显示器的位置，并在 Explorer 重启后自动恢复；可开启锁定位置与点击穿透。布局预设随个人档案 JSON 保存，可一键切换显示方式、材质、动效与磁吸位置；顶部格言默认 Every Second Counts。
 - **提醒**：Android 可为单个待办设置 0–240 分钟滑块提醒，或在自定义输入框填写 0–10080 分钟；桌面端在任务到期前按全局提前分钟数提醒。桌面习惯提醒使用习惯自身保存的时间，每个习惯每天提醒一次。
 - **环境音**：在专注页点击场景即可开启，再次点击关闭；最多同时混合 4 种，超出时自动移除最早选择的场景。桌面睡眠定时会在最后 15 秒渐弱后停止；重新播放会沿用上次选择的时长。
@@ -168,8 +168,9 @@ FocusNotes 默认将工作数据保存在设备本地。Android 云盘同步通�
 发布说明已迁移至 GitHub Releases：
 
 - [最新版本与下载](https://github.com/Jak1r0/FocusNotes/releases/latest)
-- [仓库内归档：发布说明 0.2.5](docs/RELEASE_NOTES.md)
+- [仓库内归档：发布说明](docs/RELEASE_NOTES.md)
+- [0.2.6 性能与功能缺口分析](docs/PERFORMANCE_AND_GAPS_0.2.6.md)
 
 ## 版本
 
-当前 Windows 与 Android 统一使用 **0.2.5**。此前的 2.x 版本号已停用，旧 Release 不再维护。
+当前 Windows 使用 **0.2.6**，Android 使用 **0.2.5**。此前的 2.x 版本号已停用，旧 Release 不再维护。

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Bot, CalendarDays, Check, Ellipsis, Flame, LayoutGrid, ListTodo, Lock, LockOpen, Pin, Plus, Power, RefreshCw, Settings2, Timer } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bot, CalendarDays, Check, Ellipsis, Flame, LayoutGrid, ListTodo, Lock, LockOpen, Palette, Pin, Plus, Power, RefreshCw, Settings2, Timer } from 'lucide-react'
 import {
   QUADRANTS,
   addDays,
@@ -15,6 +15,7 @@ import {
 } from '@focusnotes/core'
 import type { WidgetData } from './desktop'
 import { resolveMotion } from './motion'
+import { applyPalette, clearPalette } from './palettes'
 import { QUADRANT_GRID_ORDER, QUADRANT_ICONS } from './taskIcons'
 
 const QUADRANT_PALETTES: Record<string, Record<Quadrant, string>> = {
@@ -150,6 +151,9 @@ export function WidgetWindow() {
     root.style.setProperty('--w-density', `${appearance?.opacity ?? 100}%`)
     root.style.setProperty('--w-glass-transparency', `${appearance?.glassTransparency ?? 28}%`)
     root.style.setProperty('--w-glass-strength', String((appearance?.glassStrength ?? 50) / 100))
+    // 主题令牌同步到小部件：root 属性 + --palette-* 变量与 settings.css 的映射一致。
+    if (appearance?.palette) applyPalette(appearance.palette, root)
+    else clearPalette(root)
   }, [data?.appearance])
 
   const pinned = (data?.appearance as { pinnedWidget?: WidgetKind | null } | undefined)?.pinnedWidget ?? null
@@ -275,6 +279,9 @@ export function WidgetWindow() {
         </button>
         <div className="widget-menu" id="widget-commands" role="group" aria-label="小部件操作" hidden={!menuOpen}>
           <button type="button" onClick={sync} disabled={syncing}><RefreshCw size={14} aria-hidden="true" />同步</button>
+          <button type="button" onClick={() => { dismissMenu(); window.focusDesktop?.widget.command?.('palette') }} title="切换主题">
+            <Palette size={14} aria-hidden="true" />主题
+          </button>
           <button type="button" onClick={() => { dismissMenu(); window.focusDesktop?.widget.command?.('settings') }}>
             <Settings2 size={14} aria-hidden="true" />选项
           </button>

@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('focusDesktop', {
       return () => ipcRenderer.removeListener('widget:sync-status', listener)
     },
     read: () => ipcRenderer.invoke('widget:read'),
+    getEnabled: () => ipcRenderer.invoke('widget:get-enabled'),
     toggle: (id) => ipcRenderer.invoke('widget:toggle', id),
     toggleHabit: (habitId, day) => ipcRenderer.invoke('widget:toggle-habit', { habitId, day }),
     resize: (width, height) => ipcRenderer.send('widget:resize', { width, height }),

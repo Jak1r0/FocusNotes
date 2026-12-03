@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, Bot, CheckCircle2, MessageSquarePlus, Settings2, Sparkles, Wand2 } from 'lucide-react'
 import {
   assistantWorkspaceContext,
@@ -61,15 +61,27 @@ export function AssistantView({ tasks, habits, habitLogs, memos, lists, focusSes
   const [typing, setTyping] = useState(false)
   const composing = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
+  const pendingReply = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
   }, [messages, typing])
 
-  const open = tasks.filter((todo) => !todo.deleted && !todo.completed)
+  // 组件卸载时清除待处理的回复定时器，避免在已卸载视图上 setState。
+  useEffect(() => () => {
+    if (pendingReply.current) clearTimeout(pendingReply.current)
+  }, [])
+
+  const open = useMemo(() => tasks.filter((todo) => !todo.deleted && !todo.completed), [tasks])
   const today = dateKey(new Date())
   const status = resolveAssistantStatus(aiReady ? aiStatus : null, aiReady)
   const localEnabled = status.ready
+
+  // 系统提示词只在输入数据变化时重建，避免每条消息/每次 render 都序列化整份工作区。
+  const systemPrompt = useMemo(() => '你是 FocusNotes 的本地任务助手，可以看到用户完整的工作区数据：未完成与已完成待办（含完成时间、备注与所属清单）、习惯与打卡记录、备忘录、清单和专注记录。'
+    + '用简体中文简洁作答，优先给出具体行动建议，不编造数据；引用数据时说明来自哪一部分。\n\n'
+    + assistantWorkspaceContext({ todos: tasks, habits, habitLogs, memos, lists, focusSessions }),
+    [tasks, habits, habitLogs, memos, lists, focusSessions])
 
   const localAnswer = async (text: string): Promise<{ reply: string; action?: Message['action'] }> => {
     const raw = text.trim()
@@ -142,12 +154,7 @@ export function AssistantView({ tasks, habits, habitLogs, memos, lists, focusSes
     // 创建待办仍然走本地解析器，保证写操作确定可控；其余问题交给大模型。
     if (/添加|新建|记一下|提醒我/.test(text.trim())) return localAnswer(text)
     const result = await window.focusDesktop.ai.chat([
-      {
-        role: 'system',
-        content: '你是 FocusNotes 的本地任务助手，可以看到用户完整的工作区数据：未完成与已完成待办（含完成时间、备注与所属清单）、习惯与打卡记录、备忘录、清单和专注记录。'
-          + '用简体中文简洁作答，优先给出具体行动建议，不编造数据；引用数据时说明来自哪一部分。\n\n'
-          + assistantWorkspaceContext({ todos: tasks, habits, habitLogs, memos, lists, focusSessions }),
-      },
+      { role: 'system', content: systemPrompt },
       ...messages.slice(-8).map((item) => ({ role: item.role, content: item.text })),
       { role: 'user', content: text },
     ])
@@ -165,7 +172,7 @@ export function AssistantView({ tasks, habits, habitLogs, memos, lists, focusSes
     setMessages((prev) => [...prev, userMessage])
     setInput('')
     setTyping(true)
-    window.setTimeout(async () => {
+    pendingReply.current = window.setTimeout(async () => {
       const result = await answer(value)
       setTyping(false)
       setMessages((prev) => [...prev, { id: uid(), role: 'assistant', text: result.reply, action: result.action }])

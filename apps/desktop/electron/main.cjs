@@ -35,6 +35,11 @@ if (!gotLock) {
       mainWindow.show()
       mainWindow.focus()
     }
+    // 恢复被隐藏的小部件（例如用户从登录项再次启动时）。
+    if (widgetShouldShow && widgetWindow && !widgetWindow.isDestroyed() && !widgetWindow.isVisible()) {
+      widgetWindow.showInactive()
+      if (widgetDisplayMode === 'desktop') startDesktopWatch()
+    }
   })
 }
 
@@ -379,7 +384,10 @@ async function refreshSun() {
 function evaluateSun() {
   if (!theme.sun) return
   const now = Date.now()
-  theme.resolved = (now < theme.sun.sunrise || now >= theme.sun.sunset) ? 'dark' : 'light'
+  const resolved = (now < theme.sun.sunrise || now >= theme.sun.sunset) ? 'dark' : 'light'
+  // 仅在结果真正变化时推送 IPC，避免 60s 定时器每分钟触发一次无谓的渲染。
+  if (theme.resolved === resolved) return
+  theme.resolved = resolved
   pushTheme(false)
 }
 
@@ -391,6 +399,8 @@ function startSunSchedule() {
   stopSunSchedule()
   const cached = readJson(sunCachePath(), null)
   theme.sun = null
+  // 重置结果，保证切到「日出日落」模式时首次 evaluateSun 必定推送新的 mode。
+  theme.resolved = null
   if (cached && Number.isFinite(Number(cached.sunrise)) && Number.isFinite(Number(cached.sunset))
     && localDay(new Date(Number(cached.sunrise))) === localDay(new Date())) {
     theme.city = String(cached.city || '')
@@ -573,7 +583,7 @@ function widgetData(doc = activeDoc()) {
   const completion = todayCompletionMain({ todos: taskTodos, extras, now })
   return {
     today,
-    appearance: { ...widgetPrefs, pinnedWidget: extras.preferences?.widget?.pinnedWidget ?? null, fontFamily, material },
+    appearance: { ...widgetPrefs, pinnedWidget: extras.preferences?.widget?.pinnedWidget ?? null, fontFamily, material, palette: extras.preferences?.ui?.palette ?? 'tide' },
     agendaCounts,
     quadrantCounts,
     items: displayItems(open),
@@ -616,6 +626,8 @@ const widgetPrefs = { opacity: 100, glassTransparency: 28, glassStrength: 50, sn
 const initialWidgetSize = { width: 168, height: 216 }
 let widgetSize = initialWidgetSize
 let snapTimer = null
+// 由 widget-state.json 恢复；开机自启时主进程必须权威掌握该状态，不能等 renderer 回报。
+let savedWidgetEnabled = undefined
 let widgetDisplayMode = 'desktop'
 let widgetModeChange = Promise.resolve()
 let widgetStatePath = ''
@@ -648,6 +660,7 @@ function loadWidgetState() {
       }
       if (raw.positions && typeof raw.positions === 'object') widgetState.positions = raw.positions
       if (typeof raw.lastDisplayId === 'number' || typeof raw.lastDisplayId === 'string') widgetState.lastDisplayId = raw.lastDisplayId
+      savedWidgetEnabled = maintenance.normalizeWidgetEnabled(raw)
     }
   } catch {
     // 首次启动或状态文件损坏时使用默认值。
@@ -657,11 +670,12 @@ function loadWidgetState() {
 function saveWidgetState() {
   if (!widgetStatePath) return
   try {
-    fs.writeFileSync(widgetStatePath, JSON.stringify({
+    fs.writeFileSync(widgetStatePath, JSON.stringify(maintenance.widgetStatePayload({
       displayMode: savedWidgetDisplayMode,
       positions: widgetState.positions,
       lastDisplayId: widgetState.lastDisplayId,
-    }, null, 2))
+      widgetEnabled: savedWidgetEnabled,
+    }), null, 2))
   } catch (error) {
     console.warn('Could not save widget state', error.message)
   }
@@ -727,7 +741,8 @@ function startDesktopWatch() {
   if (process.platform !== 'win32' || widgetDisplayMode !== 'desktop') return
   desktopWatchTimer = setInterval(() => {
     if (desktopWatchBusy) return
-    if (!widgetWindow || widgetWindow.isDestroyed() || widgetDisplayMode !== 'desktop' || !widgetWindow.isVisible()) return
+    // 登录瞬间窗口可能还没显示；不能因 isVisible()=false 永久放弃自愈。
+    if (!widgetWindow || widgetWindow.isDestroyed() || widgetDisplayMode !== 'desktop') return
     desktopWatchBusy = true
     changeWidgetDesktopParent(widgetWindow, true)
       .then(() => {
@@ -950,14 +965,15 @@ function createWidgetWindow() {
 
   widgetWindow.once('ready-to-show', () => {
     applyWidgetAppearance()
+    // 等嵌桌面的父级切换完成后再显示，避免登录瞬间 Explorer 尚未就绪导致窗口闪一下/错位。
+    const reveal = () => { if (widgetShouldShow && widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.showInactive() }
     if (savedWidgetDisplayMode === 'desktop') {
-      void applyWidgetDisplayMode('desktop')
+      void applyWidgetDisplayMode('desktop').then(reveal, reveal)
     } else {
-      void applyWidgetDisplayMode(savedWidgetDisplayMode)
+      void applyWidgetDisplayMode(savedWidgetDisplayMode).then(reveal, reveal)
       if (widgetPrefs.snap === 'none') restoreWidgetBounds(widgetWindow)
       else setTimeout(() => void applySnap(), 60)
     }
-    if (widgetShouldShow) widgetWindow.showInactive()
   })
   widgetWindow.on('show', () => {
     startSnapTimer()
@@ -1016,6 +1032,8 @@ function createWidgetSettingsWindow() {
 
 function setWidgetVisible(visible) {
   widgetShouldShow = Boolean(visible)
+  savedWidgetEnabled = widgetShouldShow
+  saveWidgetState()
   if (visible) {
     if (!widgetWindow || widgetWindow.isDestroyed()) createWidgetWindow()
     else { pushWidgetData(); widgetWindow.showInactive() }
@@ -1192,7 +1210,7 @@ function registerIpc() {
   ipcMain.handle('widget:read', () => widgetData())
 
   ipcMain.on('widget:command', (event, command) => {
-    if (event.sender !== widgetWindow?.webContents || !['sync', 'settings', 'toggle-lock'].includes(command)) return
+    if (event.sender !== widgetWindow?.webContents || !['sync', 'settings', 'toggle-lock', 'palette'].includes(command)) return
     if (command === 'settings') { createWidgetSettingsWindow(); return }
     const target = mainWindow?.webContents
     if (!target || target.isDestroyed()) return
@@ -1217,6 +1235,8 @@ function registerIpc() {
   })
   ipcMain.on('widget:close', () => { if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.hide() })
   ipcMain.on('widget:set-enabled', (_event, enabled) => setWidgetVisible(Boolean(enabled)))
+  // 渲染进程启动时读取主进程权威状态（widget-state.json），避免 localStorage/档案水合覆盖它。
+  ipcMain.handle('widget:get-enabled', () => savedWidgetEnabled)
   ipcMain.handle('widget:set-display-mode', (event, mode) => {
     if (event.sender !== mainWindow?.webContents) return { ok: false }
     widgetModeChange = widgetModeChange.then(() => applyWidgetDisplayMode(mode))
@@ -1759,6 +1779,9 @@ if (gotLock) {
     loadFired()
     ensureProfiles()
     loadWidgetState()
+    // 旧的 widget-state.json 没有 enabled 字段时，保留默认显示，
+    // 等渲染进程从 localStorage/preferences 对账后再写回权威值；不要再等 renderer 回报。
+    if (savedWidgetEnabled !== undefined) widgetShouldShow = savedWidgetEnabled
     initBackground()
     createWindow()
     createWidgetWindow()

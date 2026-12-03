@@ -29,7 +29,7 @@ import { QuadrantView } from './components/QuadrantView'
 import { CalendarView } from './components/CalendarView'
 import { AssistantView } from './components/AssistantView'
 import { WidgetView } from './components/WidgetView'
-import { applyPalette, palettePageColor, resolvePalette } from './palettes'
+import { applyPalette, paletteFontFamily, palettePageColor, resolvePalette } from './palettes'
 import { resolveMotion } from './motion'
 
 import { SearchDialog } from './components/SearchDialog'
@@ -146,12 +146,25 @@ export default function App() {
   const [backgroundBusy, setBackgroundBusy] = useState(false)
   const [backgroundError, setBackgroundError] = useState('')
   const [widgetEnabled, setWidgetEnabled] = useState(() => loadBool('focusnotes.widget', true))
+  // 启动时主进程（widget-state.json）是小部件显示状态的权威；读取完成前不回写、不被档案水合覆盖。
+  const widgetAuthorityLoaded = useRef(false)
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   const [launchError, setLaunchError] = useState('')
   useEffect(() => {
     void window.focusDesktop?.getLaunchAtLogin?.()
       .then((result) => { setLaunchAtLogin(result.enabled); setLaunchError(result.error ?? '') })
       .catch((error) => setLaunchError(error instanceof Error ? error.message : '读取开机自启失败。'))
+  }, [])
+  // 开机自启时以主进程 widget-state.json 为权威，避免档案水合把已显示的小部件翻回隐藏。
+  useEffect(() => {
+    void window.focusDesktop?.widget.getEnabled?.().then((authoritative) => {
+      // 旧版 widget-state.json 无权威字段：以本地偏好为准，写回主进程建立权威。
+      const enabled = authoritative === undefined ? widgetEnabled : authoritative
+      setWidgetEnabled(enabled)
+      window.localStorage.setItem('focusnotes.widget', String(enabled))
+      widgetAuthorityLoaded.current = true
+      if (authoritative === undefined) window.focusDesktop?.setWidgetEnabled(enabled)
+    }).catch(() => { widgetAuthorityLoaded.current = true })
   }, [])
   const [widgetDisplayMode, setWidgetDisplayMode] = useState<WidgetDisplayMode>('normal')
   const [widgetModePending, setWidgetModePending] = useState(false)
@@ -212,7 +225,8 @@ export default function App() {
     setAlwaysOnTop(ui.alwaysOnTop)
     setSidebarPreference(ui.sidebarOpen ? 'open' : 'closed')
     setGlassBackground(ui.glassBackground)
-    setWidgetEnabled(ui.widgetEnabled)
+    // 开机时主进程已据 widget-state.json 显示小部件；档案水合只能开启、不能把它翻回隐藏。
+    setWidgetEnabled((current) => ui.widgetEnabled || current)
     setMotion(ui.motion)
     setLiquidStrength(ui.liquidStrength)
     setWindowBackgroundId(resolveWindowBackground(ui.windowBackgroundId).id)
@@ -431,8 +445,10 @@ export default function App() {
     }))
   }, [ws.updateExtras])
   useEffect(() => {
-    window.focusDesktop?.setWidgetEnabled(widgetEnabled)
     window.localStorage.setItem('focusnotes.widget', String(widgetEnabled))
+    // 读取主进程权威状态完成前不回写，避免开机时用 localStorage 的乐观值覆盖 widget-state.json。
+    if (!widgetAuthorityLoaded.current) return
+    window.focusDesktop?.setWidgetEnabled(widgetEnabled)
   }, [widgetEnabled])
   const refreshRef = useRef(ws.refreshProfile)
   refreshRef.current = ws.refreshProfile
@@ -443,12 +459,15 @@ export default function App() {
   useEffect(() => { if (profilesOpen) void refreshProfiles() }, [profilesOpen, refreshProfiles])
 
   // 工作区偏好变化时，把字体与小组件外观同步到主窗口与小部件。
+  // 用户显式选择过字体时以其为最高优先级；仅当为「系统默认」时才让主题提供字体栈。
   useEffect(() => {
     const prefs = ws.extras.preferences
-    const family = FONT_OPTIONS.find((item) => item.id === prefs.font)?.family || FONT_OPTIONS[0]!.family
+    const userFont = FONT_OPTIONS.find((item) => item.id === prefs.font)?.family || FONT_OPTIONS[0]!.family
+    const themeFont = paletteFontFamily(palette)
+    const family = prefs.font === 'system' && themeFont ? themeFont : userFont
     document.documentElement.style.setProperty('--app-font', family)
-    window.focusDesktop?.widget.appearance({ ...prefs.widget, motion })
-  }, [ws.extras.preferences.font, ws.extras.preferences.widget, motion])
+    window.focusDesktop?.widget.appearance({ ...prefs.widget, motion, palette })
+  }, [ws.extras.preferences.font, ws.extras.preferences.widget, motion, palette])
 
   useEffect(() => {
     applyPalette(palette)
@@ -817,8 +836,8 @@ export default function App() {
   }, [])
 
   useEffect(() => window.focusDesktop?.widget.onCommand?.((command) => {
-    if (command === 'settings') {
-      setSettingsPage('widgets')
+    if (command === 'settings' || command === 'palette') {
+      setSettingsPage(command === 'palette' ? 'general' : 'widgets')
       setWidgetSettingsRequest((request) => request + 1)
     } else if (command === 'toggle-lock') {
       if (!latestWorkspace.current.ready) return

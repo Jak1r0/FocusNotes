@@ -9,6 +9,16 @@
   --w-surface: #191919;
 }
 
+/* 主题令牌 → 小部件令牌映射（与主窗口 :root[data-palette] 语义一致）。
+   仅当 data-palette 存在时覆盖；classic/默认不设此属性，保持原有小部件外观。 */
+:root[data-palette] {
+  --w-text: var(--palette-text);
+  --w-muted: var(--palette-muted);
+  --w-surface: var(--palette-surface);
+  --w-border: color-mix(in srgb, var(--palette-muted) 34%, transparent);
+  --w-hover: color-mix(in srgb, var(--palette-text) 9%, transparent);
+}
+
 .widget-window {
   font-size: calc(12px * var(--w-scale, 1));
 }

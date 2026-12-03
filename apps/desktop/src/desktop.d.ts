@@ -44,7 +44,7 @@ export type ThemeMode = 'system' | 'light' | 'dark' | 'sun'
 export type WindowEffect = import('@focusnotes/core').UiPreferences['windowEffect']
 export type WidgetDisplayMode = 'floating' | 'normal' | 'desktop'
 
-export type WidgetCommand = 'sync' | 'settings' | 'toggle-lock'
+export type WidgetCommand = 'sync' | 'settings' | 'toggle-lock' | 'palette'
 
 export interface WidgetItem {
   id: string
@@ -60,6 +60,8 @@ export interface WidgetAppearance extends Pick<import('@focusnotes/core').Widget
   motion?: import('./motion').MotionMode
   pinnedWidget?: import('@focusnotes/core').WidgetKind | null
   fontFamily: string
+  /** 当前主题 id，用于把令牌同步到小部件窗口 */
+  palette?: string
 }
 
 export interface WidgetData {
@@ -125,10 +127,12 @@ declare global {
         onCommand(callback: (command: WidgetCommand) => void): () => void
         onSyncStatus(callback: (message: string) => void): () => void
         read(): Promise<WidgetData>
+        /** 主进程权威状态；旧版 widget-state.json 无此字段时返回 undefined，由渲染进程用本地值补齐。 */
+        getEnabled(): Promise<boolean | undefined>
         toggle(id: string): Promise<{ ok: boolean; error?: string }>
         toggleHabit(habitId: string, day: string): Promise<{ ok: boolean; error?: string }>
         resize(width: number, height: number): void
-        appearance(prefs: import('@focusnotes/core').WidgetPreferences & { motion?: import('./motion').MotionMode }): void
+        appearance(prefs: import('@focusnotes/core').WidgetPreferences & { motion?: import('./motion').MotionMode; palette?: string }): void
         add(title: string, todayOnly?: boolean): Promise<{ ok: boolean; id?: string; error?: string }>
         openMain(view?: string): void
         close(): void

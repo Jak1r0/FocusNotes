@@ -42,6 +42,23 @@ function migrationTarget(dest, sourceExists, destExists, stamp) {
   return destExists ? `${dest}.migrated-${stamp}` : dest
 }
 
+/**
+ * 从 widget-state.json 解析小部件启用状态。
+ * 只有明确的布尔值才作为权威；缺少字段（旧版文件）返回 undefined，
+ * 让渲染进程用自己的 localStorage/preferences 值补齐后再写回。
+ */
+function normalizeWidgetEnabled(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.widgetEnabled !== 'boolean') return undefined
+  return raw.widgetEnabled
+}
+
+/** 组装写入 widget-state.json 的载荷；没有权威值时保留旧文件结构，不擅自开启小部件。 */
+function widgetStatePayload({ displayMode, positions, lastDisplayId, widgetEnabled }) {
+  const payload = { displayMode, positions, lastDisplayId }
+  if (typeof widgetEnabled === 'boolean') payload.widgetEnabled = widgetEnabled
+  return payload
+}
+
 module.exports = {
   loginItemArgs,
   loginItemReadOptions,
@@ -49,4 +66,6 @@ module.exports = {
   defaultInstallDir,
   legacyDataDirs,
   migrationTarget,
+  normalizeWidgetEnabled,
+  widgetStatePayload,
 }
