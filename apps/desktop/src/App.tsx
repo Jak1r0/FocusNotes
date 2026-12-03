@@ -452,8 +452,12 @@ export default function App() {
   }, [widgetEnabled])
   const refreshRef = useRef(ws.refreshProfile)
   refreshRef.current = ws.refreshProfile
-  useEffect(() => window.focusDesktop?.onWorkspaceChanged(() => {
-    void refreshRef.current().catch(() => setError('无法刷新工作区，请重试。'))
+  const hydrateRef = useRef(ws.hydrateFromPayload)
+  hydrateRef.current = ws.hydrateFromPayload
+  useEffect(() => window.focusDesktop?.onWorkspaceChanged((payload) => {
+    // 主进程已在事件里带上变更后的 doc，直接增量 hydrate；老版本不带 payload 时回退到读盘。
+    if (payload) hydrateRef.current(payload)
+    else void refreshRef.current().catch(() => setError('无法刷新工作区，请重试。'))
   }), [])
   const refreshProfiles = ws.refreshProfiles
   useEffect(() => { if (profilesOpen) void refreshProfiles() }, [profilesOpen, refreshProfiles])
@@ -913,11 +917,12 @@ export default function App() {
     if (uploading) return
     const previous = lastUpload.current
     if (previous?.target === cloudTarget && previous.todos === ws.todos && previous.extras === ws.extras) return
+    const payload = buildSyncPayload(ws.todos, ws.extras)
     const timer = setTimeout(() => {
       lastUpload.current = { target: cloudTarget, todos: ws.todos, extras: ws.extras }
       setUploading(true)
       void createGiteeSync(cloudTarget.config, fetch)
-        .push(buildSyncPayload(ws.todos, ws.extras), { mergeRemote: true })
+        .push(payload, { mergeRemote: true })
         .then(() => reportUpload('云同步完成'))
         .catch(() => {
           if (latestWorkspace.current.profile.id === cloudTarget.profileId) setError('Gitee 提交失败，修改已保留在本机。')

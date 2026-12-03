@@ -5,6 +5,43 @@ import { mergeSyncedTodos } from './sync'
 
 export const SYNC_PAYLOAD_VERSION = 1
 
+/** 递归按 key 排序，生成与属性插入顺序无关的规范化值。 */
+function stableValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(stableValue)
+  const source = value as Record<string, unknown>
+  const result: Record<string, unknown> = {}
+  for (const key of Object.keys(source).sort()) {
+    if (source[key] === undefined) continue
+    result[key] = stableValue(source[key])
+  }
+  return result
+}
+
+/** FNV-1a 32 位散列（Math.imul 避免精度问题，Hermes 可用）。 */
+function fnv1a32(text: string, seed: number): number {
+  let hash = seed >>> 0
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash >>> 0
+}
+
+/**
+ * 生成同步内容的稳定指纹，仅用于跳过「内容未变」的推送。
+ * - 排除 syncedAt：每次打包都会更新，纳入会导致永远不相等；
+ * - 其余字段全部纳入（含派生 streak），宁可多推一次也不漏推；
+ * - 键顺序无关、数组顺序保留。
+ */
+export function syncContentHash(payload: SyncPayload): string {
+  const normalized = stableValue({ todos: payload.todos, extras: payload.extras })
+  const json = JSON.stringify(normalized)
+  const first = fnv1a32(json, 0x811c9dc5).toString(16).padStart(8, '0')
+  const second = fnv1a32(json, 0x9e3779b9).toString(16).padStart(8, '0')
+  return first + second
+}
+
 /** 一次同步的完整数据快照：待办 + 工作区附属数据（含备忘录）。 */
 export interface SyncPayload {
   version: number

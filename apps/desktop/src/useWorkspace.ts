@@ -18,6 +18,7 @@ import {
   type WorkspaceExtras,
 } from '@focusnotes/core'
 import { resolvePalette } from './palettes'
+import type { WorkspaceChangedPayload } from './desktop'
 
 const TODOS_KEY = 'focusnotes.todos.v1'
 const EXTRAS_KEY = 'focusnotes.extras.v1'
@@ -60,6 +61,8 @@ export interface WorkspaceApi {
   removeHabit(habitId: string): void
   addFocusSession(session: FocusSession): void
   refreshProfile(): Promise<void>
+  /** 用小部件写操作携带的快照做增量 hydrate，避免再读盘 + 二次 normalize。 */
+  hydrateFromPayload(payload: WorkspaceChangedPayload): void
   refreshProfiles(): Promise<void>
   notify(title: string, body: string): void
 }
@@ -125,6 +128,7 @@ export function useWorkspace(): WorkspaceApi {
   const failedTasks = useRef(new Map<string, unknown[]>())
   const pendingTasks = useRef(new Map<string, unknown[]>())
   const pendingExtras = useRef(new Map<string, WorkspaceExtras>())
+  const extrasTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const retrying = useRef(false)
   const storeRef = useRef<TodoStore | null>(null)
 
@@ -216,8 +220,15 @@ export function useWorkspace(): WorkspaceApi {
     }
   }, [desktop, store])
 
-  const persistExtras = useCallback(async (profileId: string, next: WorkspaceExtras) => {
-    pendingExtras.current.set(profileId, next)
+  /** 立即把某个档案挂起的 extras 写入磁盘；防抖定时器只推迟落盘，不推迟内存状态。 */
+  const flushExtras = useCallback(async (profileId: string) => {
+    const timer = extrasTimers.current.get(profileId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      extrasTimers.current.delete(profileId)
+    }
+    const next = pendingExtras.current.get(profileId)
+    if (!next) return
     try {
       if (desktop) await writeWorkspace({ profileId, extras: next })
       else localStorage.setItem(EXTRAS_KEY, JSON.stringify(next))
@@ -232,17 +243,45 @@ export function useWorkspace(): WorkspaceApi {
     }
   }, [desktop, writeWorkspace])
 
+  /**
+   * 高频 extras 更新（打卡 / 勾选 / 拖动小部件）先合并内存状态，120ms 后再落盘，
+   * 把一串连续 patch 收敛为一次 IPC 写。normalizeExtras 与 settingsUpdatedAt 语义不变。
+   */
+  const persistExtras = useCallback((profileId: string, next: WorkspaceExtras) => {
+    pendingExtras.current.set(profileId, next)
+    const existing = extrasTimers.current.get(profileId)
+    if (existing !== undefined) clearTimeout(existing)
+    extrasTimers.current.set(profileId, setTimeout(() => {
+      extrasTimers.current.delete(profileId)
+      void flushExtras(profileId)
+    }, 120))
+  }, [flushExtras])
+
+  // 页面卸载 / 组件卸载时把防抖窗口内的改动写出去，避免最后 120ms 的更新丢失。
+  useEffect(() => {
+    const flushPending = () => {
+      for (const profileId of [...extrasTimers.current.keys()]) void flushExtras(profileId)
+    }
+    window.addEventListener('beforeunload', flushPending)
+    return () => {
+      window.removeEventListener('beforeunload', flushPending)
+      flushPending()
+    }
+  }, [flushExtras])
+
   /** 同步合并后整体替换内存与磁盘数据。 */
   const replaceAll = useCallback(async (nextTodos: TodoItem[], nextExtras: WorkspaceExtras, profileId: string) => {
     if (profileIdRef.current !== profileId) return
     const version = changeVersion.current
+    // 同步整体替换前先冲刷挂起的防抖写，避免旧值在替换后落到磁盘。
+    await flushExtras(profileId)
     if (desktop) await writeWorkspace({ profileId, todos: nextTodos, extras: nextExtras, requireActive: true })
     else localStorage.setItem(TODOS_KEY, JSON.stringify(nextTodos))
     if (profileIdRef.current !== profileId || changeVersion.current !== version) return
     setExtras(nextExtras)
     extrasRef.current = nextExtras
     store.hydrate(nextTodos)
-  }, [desktop, store, writeWorkspace])
+  }, [desktop, store, writeWorkspace, flushExtras])
 
   const updateExtras = useCallback((patch: (current: WorkspaceExtras) => WorkspaceExtras) => {
     const current = extrasRef.current
@@ -324,6 +363,23 @@ export function useWorkspace(): WorkspaceApi {
     await refreshProfiles()
   }, [desktop, store, refreshProfiles])
 
+  /**
+   * 小部件写操作后主进程已把变更后的 doc 随事件带来：这里直接 hydrate，
+   * 不再 readProfileDoc + normalizeDesktopExtras 一次。挂起的本地写优先于事件快照，
+   * 与 refreshProfile 的既有语义保持一致。
+   */
+  const hydrateFromPayload = useCallback((payload: WorkspaceChangedPayload) => {
+    changeVersion.current++
+    const profileId = payload.profileId || payload.profile?.id
+    if (!profileId || profileId !== profileIdRef.current) return
+    profileIdRef.current = profileId
+    store.hydrate(pendingTasks.current.get(profileId) ?? failedTasks.current.get(profileId) ?? (payload.todos as TodoItem[]))
+    const next = pendingExtras.current.get(profileId) ?? normalizeExtras(payload.extras)
+    extrasRef.current = next
+    setExtras(next)
+    setProfile(payload.profile)
+  }, [store])
+
   const retrySave = useCallback(async () => {
     if (retrying.current) return
     retrying.current = true
@@ -333,7 +389,8 @@ export function useWorkspace(): WorkspaceApi {
         await writeWorkspace({ profileId, todos })
         if (failedTasks.current.get(profileId) === todos) failedTasks.current.delete(profileId)
       }
-      for (const [id, next] of pendingExtras.current) await persistExtras(id, next)
+      for (const id of [...extrasTimers.current.keys()]) await flushExtras(id)
+      for (const [id, next] of pendingExtras.current) await flushExtras(id)
       if (!failedTasks.current.size && !pendingExtras.current.size) {
         await refreshProfile()
         setSaveError('')
@@ -343,7 +400,7 @@ export function useWorkspace(): WorkspaceApi {
     } finally {
       retrying.current = false
     }
-  }, [persistExtras, refreshProfile, writeWorkspace])
+  }, [persistExtras, flushExtras, refreshProfile, writeWorkspace])
 
   const notify = useCallback((title: string, body: string) => {
     if (desktop) desktop.notify({ title, body })
@@ -379,6 +436,7 @@ export function useWorkspace(): WorkspaceApi {
     removeHabit,
     addFocusSession,
     refreshProfile,
+    hydrateFromPayload,
     refreshProfiles,
     notify,
   }

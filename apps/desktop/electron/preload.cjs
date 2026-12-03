@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('focusDesktop', {
     return () => ipcRenderer.removeListener('navigate:settings', listener)
   },
   onWorkspaceChanged: (callback) => {
-    const listener = () => callback()
+    const listener = (_event, payload) => callback(payload)
     ipcRenderer.on('workspace:changed', listener)
     return () => ipcRenderer.removeListener('workspace:changed', listener)
   },

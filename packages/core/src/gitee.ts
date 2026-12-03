@@ -1,5 +1,5 @@
 import type { SyncPayload } from './sync-payload'
-import { mergeSyncPayload, parseSyncPayload } from './sync-payload'
+import { mergeSyncPayload, parseSyncPayload, syncContentHash } from './sync-payload'
 
 export interface GiteeConfig {
   owner: string
@@ -12,7 +12,7 @@ export interface GiteeConfig {
 
 export interface GiteeSyncApi {
   pull(): Promise<SyncPayload | null>
-  push(payload: SyncPayload, options?: { mergeRemote?: boolean }): Promise<{ created: boolean; sha: string }>
+  push(payload: SyncPayload, options?: { mergeRemote?: boolean }): Promise<{ created: boolean; sha: string; skipped?: boolean }>
   test(): Promise<boolean>
 }
 
@@ -143,6 +143,21 @@ export function createGiteeSync(config: GiteeConfig, fetcher: typeof fetch, path
         const remote = parseSyncPayload(JSON.parse(file.content))
         if (!remote) throw new GiteeSyncError('远端数据格式无法解析，未覆盖原文件。')
         payload = mergeSyncPayload(payload, remote)
+      }
+      // 内容未变化时跳过提交：避免 3 秒防抖内的重复编辑、以及背景图 data URL
+      // 在每次同步里被反复 base64 编码与上传。远端不存在（file=null）时仍需首次创建。
+      if (file?.content.trim()) {
+        try {
+          const remotePayload = parseSyncPayload(JSON.parse(file.content))
+          // 远端经 parseSyncPayload 规范化，这里也把本地规范化后再比，
+          // 避免「调用方没先 normalizeExtras」导致指纹假性不等而重复推送。
+          const localPayload = parseSyncPayload(payload)
+          if (remotePayload && localPayload && syncContentHash(remotePayload) === syncContentHash(localPayload)) {
+            return { created: false, sha: file.sha, skipped: true }
+          }
+        } catch {
+          // 远端格式损坏时走正常合并/覆盖路径，不因指纹解析失败而阻断同步。
+        }
       }
       const body: Record<string, unknown> = {
         content: base64Encode(JSON.stringify(payload)),

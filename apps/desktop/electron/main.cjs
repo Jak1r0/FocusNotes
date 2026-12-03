@@ -605,9 +605,21 @@ function pushWidgetData(doc) {
   if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.webContents.send('widget:data', widgetData(doc))
 }
 
+/**
+ * 小部件的写操作直接把变更后的 doc 随事件带给渲染端，避免主窗口再走一整轮
+ * 「读盘 → 全量 normalize → 全量 setState」。不带 doc 的调用点回退到 activeDoc()。
+ */
 function notifyWorkspaceChanged(doc) {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('workspace:changed')
-  pushWidgetData(doc)
+  const current = doc || activeDoc()
+  const profileId = current.id
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('workspace:changed', {
+    profileId,
+    profile: { id: profileId, name: current.name },
+    todos: current.todos,
+    extras: current.extras ?? null,
+    updatedAt: current.updatedAt,
+  })
+  pushWidgetData(current)
 }
 
 /* 字体方案（与 core 的 FONT_OPTIONS 保持一致） */
@@ -1299,8 +1311,7 @@ function registerIpc() {
     doc.extras = { ...extras, widgets: next }
     doc.updatedAt = new Date().toISOString()
     saveDoc(doc)
-    notifyWorkspaceChanged()
-    pushWidgetData(doc)
+    notifyWorkspaceChanged(doc)
     return { ok: true, widgets: next }
   })
 
@@ -1313,8 +1324,7 @@ function registerIpc() {
     doc.extras = { ...extras, preferences: { ...preferences, widget: { ...widget, pinnedWidget: nextPinned } } }
     doc.updatedAt = new Date().toISOString()
     saveDoc(doc)
-    notifyWorkspaceChanged()
-    pushWidgetData(doc)
+    notifyWorkspaceChanged(doc)
     return { ok: true, pinnedWidget: nextPinned }
   })
 

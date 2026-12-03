@@ -34,6 +34,15 @@ export interface WorkspaceDocument {
   fallback?: boolean
 }
 
+/** 小部件写操作后主进程随 workspace:changed 直接带来的快照，渲染端据此增量 hydrate。 */
+export interface WorkspaceChangedPayload {
+  profileId: string
+  profile: { id: string; name: string }
+  todos: unknown[]
+  extras: WorkspaceExtras | null
+  updatedAt?: string
+}
+
 export interface ReminderPayload {
   enabled: boolean
   leadMinutes: number
@@ -106,7 +115,7 @@ declare global {
       setAlwaysOnTop(value: boolean): void
       setOpacity(value: number): void
       setIgnoreMouseEvents(ignore: boolean, forward?: boolean): void
-      onWorkspaceChanged(callback: () => void): () => void
+      onWorkspaceChanged(callback: (payload?: WorkspaceChangedPayload) => void): () => void
       onNavigateView(callback: (view: string) => void): () => void
       onSettingsOpen(callback: () => void): () => void
       setTheme(mode: ThemeMode): void
