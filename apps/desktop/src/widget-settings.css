@@ -8,8 +8,10 @@ body { overflow: hidden; background: transparent; color: var(--text); }
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;
+  /* padding-box 让边框压住圆角内侧，避免透明窗口四角出现深色描边。 */
   background: var(--surface-2);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 28%);
+  background-clip: padding-box;
+  box-shadow: none;
 }
 
 .widget-settings-titlebar {

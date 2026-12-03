@@ -1,4 +1,5 @@
-import type { ParsedTodoDraft } from './types'
+import type { FocusSession, Habit, HabitLogMap, Memo, ParsedTodoDraft, TodoItem, TodoList } from './types'
+import { dateKey, habitDayCount, habitStreak, isHabitScheduled } from './workspace'
 
 /** OpenAI 兼容 chat completions 的最小配置；密钥永不进入这里。 */
 export interface AssistantConfig {
@@ -65,8 +66,118 @@ export function assistantTaskContext(todos: readonly { title: string; dueAt: str
   }).join('\n') + `\n以上为 ${now.toLocaleDateString('zh-CN')} 的待办。`
 }
 
-/** 宿主提供的 chat 能力：桌面走 IPC，移动端走 fetch。 */
-export type RecognitionChat = (
+/** 上下文条数上限：够模型看清全貌，又不至于把整个档案塞进请求。 */
+const TODO_OPEN_LIMIT = 80
+const TODO_DONE_LIMIT = 60
+const MEMO_LIMIT = 40
+const FOCUS_LIMIT = 20
+
+function momentText(value: string | null | undefined): string {
+  if (!value) return ''
+  const parsed = Date.parse(value)
+  if (!Number.isFinite(parsed)) return ''
+  return new Date(parsed).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+export interface AssistantWorkspaceInput {
+  todos: readonly TodoItem[]
+  habits?: readonly Habit[]
+  habitLogs?: HabitLogMap
+  memos?: readonly Memo[]
+  lists?: readonly TodoList[]
+  focusSessions?: readonly FocusSession[]
+}
+
+/**
+ * 把整个工作区压成给模型看的上下文：未完成与已完成待办、习惯与打卡、
+ * 备忘录、清单和最近的专注记录。数据只在本地拼装，由调用方决定何时发送。
+ */
+export function assistantWorkspaceContext(input: AssistantWorkspaceInput, now = new Date()): string {
+  const lists = input.lists ?? []
+  const listNames = new Map(lists.map((list) => [list.id, list.name]))
+  const todos = input.todos.filter((todo) => !todo.deleted)
+  const openTodos = todos.filter((todo) => !todo.completed)
+  const doneTodos = todos.filter((todo) => todo.completed)
+    .sort((a, b) => Date.parse(b.completedAt ?? '') - Date.parse(a.completedAt ?? ''))
+  const sections: string[] = [
+    `今天是 ${now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' })}。`,
+  ]
+
+  const todoLines: string[] = []
+  todoLines.push(openTodos.length ? `未完成待办 ${openTodos.length} 条：` : '未完成待办：无。')
+  for (const todo of openTodos.slice(0, TODO_OPEN_LIMIT)) {
+    const parts = [`- ${todo.title}`]
+    const due = momentText(todo.dueAt)
+    if (due) parts.push(`截止 ${due}`)
+    if (todo.important) parts.push('重要')
+    if (todo.urgent) parts.push('紧急')
+    const listName = listNames.get(todo.listId)
+    if (listName) parts.push(`清单「${listName}」`)
+    if (todo.notes.trim()) parts.push(`备注：${todo.notes.trim().slice(0, 120)}`)
+    todoLines.push(parts.join('｜'))
+  }
+  if (openTodos.length > TODO_OPEN_LIMIT) todoLines.push(`（只列出前 ${TODO_OPEN_LIMIT} 条未完成待办）`)
+  todoLines.push(doneTodos.length ? `已完成待办 ${doneTodos.length} 条（最近完成的在前）：` : '已完成待办：无。')
+  for (const todo of doneTodos.slice(0, TODO_DONE_LIMIT)) {
+    const at = momentText(todo.completedAt)
+    const notes = todo.notes.trim() ? `｜备注：${todo.notes.trim().slice(0, 80)}` : ''
+    todoLines.push(`- ${todo.title}${at ? `｜完成于 ${at}` : ''}${notes}`)
+  }
+  if (doneTodos.length > TODO_DONE_LIMIT) todoLines.push(`（只列出最近完成的 ${TODO_DONE_LIMIT} 条）`)
+  sections.push(`【待办】\n${todoLines.join('\n')}`)
+
+  const habits = input.habits ?? []
+  const logs = input.habitLogs ?? {}
+  const today = dateKey(now)
+  if (habits.length) {
+    const lines = [`习惯 ${habits.length} 个：`]
+    for (const habit of habits) {
+      const goal = Math.max(1, habit.goal)
+      const count = habitDayCount(logs, habit.id, today)
+      const streak = habitStreak(habit, logs[habit.id] ?? {}, now)
+      const flags = [habit.archived ? '已归档' : '', isHabitScheduled(habit, now) ? '' : '今天不需要打卡'].filter(Boolean)
+      lines.push(`- ${habit.name}：今天 ${count}/${goal} ${habit.unit}，当前连续 ${streak} 天，历史最长 ${habit.bestStreak} 天${flags.length ? `，${flags.join('，')}` : ''}`)
+    }
+    sections.push(`【习惯与打卡】\n${lines.join('\n')}`)
+  } else {
+    sections.push('【习惯与打卡】\n还没有创建习惯。')
+  }
+
+  const memos = (input.memos ?? []).filter((memo) => !memo.deleted)
+  if (memos.length) {
+    const lines = [`备忘录 ${memos.length} 条：`]
+    for (const memo of memos.slice(0, MEMO_LIMIT)) {
+      const updated = momentText(memo.updatedAt)
+      const preview = memo.content.replace(/\s+/g, ' ').trim().slice(0, 120)
+      lines.push(`- ${memo.title || '无标题'}${memo.pinned ? '（置顶）' : ''}${updated ? `｜更新于 ${updated}` : ''}${preview ? `｜${preview}` : ''}`)
+    }
+    if (memos.length > MEMO_LIMIT) lines.push(`（只列出最近更新的 ${MEMO_LIMIT} 条）`)
+    sections.push(`【备忘录】\n${lines.join('\n')}`)
+  } else {
+    sections.push('【备忘录】\n没有备忘录。')
+  }
+
+  sections.push(lists.length
+    ? `【清单】\n${lists.map((list) => `- ${list.name}`).join('\n')}`
+    : '【清单】\n没有自定义清单。')
+
+  const sessions = (input.focusSessions ?? []).filter((session) => session.mode === 'focus')
+  if (sessions.length) {
+    const totalMinutes = Math.round(sessions.reduce((sum, session) => sum + session.seconds, 0) / 60)
+    const lines = [`累计专注 ${totalMinutes} 分钟，共 ${sessions.length} 段。最近记录：`]
+    for (const session of sessions.slice(-FOCUS_LIMIT).reverse()) {
+      lines.push(`- ${momentText(session.startedAt)}｜${Math.round(session.seconds / 60)} 分钟`)
+    }
+    if (sessions.length > FOCUS_LIMIT) lines.push(`（只列出最近 ${FOCUS_LIMIT} 段）`)
+    sections.push(`【专注记录】\n${lines.join('\n')}`)
+  } else {
+    sections.push('【专注记录】\n还没有专注记录。')
+  }
+
+  return sections.join('\n\n')
+}
+
+/** 宿主提供的 chat 能力：桌面走 IPC，移动端走 fetch。 */export type RecognitionChat = (
   messages: readonly AssistantMessage[]
 ) => Promise<{ ok: boolean; text?: string; error?: string }>
 

@@ -1,5 +1,5 @@
-import type { HabitLog, HabitLogMap, Memo, TodoItem, WorkspaceExtras } from './types'
-import { habitCount, normalizeExtras } from './workspace'
+import type { HabitLog, HabitLogMap, Memo, TodoItem, WidgetPreset, WorkspaceExtras } from './types'
+import { MAX_WIDGET_PRESETS, MAX_WIDGET_PRESET_TOMBSTONES, habitCount, normalizeExtras } from './workspace'
 import { normalizeMemos } from './memo'
 import { mergeSyncedTodos } from './sync'
 
@@ -50,13 +50,74 @@ function mergeMemos(local: readonly Memo[], remote: readonly Memo[]): Memo[] {
   return normalizeMemos(mergeById(local, remote))
 }
 
+/** 预设时间戳：优先 updatedAt，旧数据回退 savedAt。 */
+function presetStamp(preset: WidgetPreset): number {
+  const updated = Date.parse(preset.updatedAt ?? '')
+  if (Number.isFinite(updated)) return updated
+  const saved = Date.parse(preset.savedAt ?? '')
+  return Number.isFinite(saved) ? saved : 0
+}
+
+/**
+ * 合并小部件预设：先按 id 取较新的一份，再应用删除墓碑与同名去重。
+ * - 墓碑 id 取较新的一方，所以一端删除后另一端不会把它并集复活；
+ * - 同名只保留最近更新的一个，云端堆积的同名历史数据会被清掉；
+ * - 可用预设最多 8 个，墓碑单独最多保留 16 个用于继续传播删除。
+ */
+export function mergeWidgetPresets(local: readonly WidgetPreset[], remote: readonly WidgetPreset[]): WidgetPreset[] {
+  const byId = new Map<string, WidgetPreset>()
+  for (const preset of [...local, ...remote]) {
+    if (!preset || typeof preset.id !== 'string' || !preset.id) continue
+    const current = byId.get(preset.id)
+    if (!current || presetStamp(preset) >= presetStamp(current)) byId.set(preset.id, preset)
+  }
+  const deletedAt = new Map<string, number>()
+  for (const preset of byId.values()) {
+    if (preset.deleted !== true || !preset.name) continue
+    deletedAt.set(preset.name, Math.max(deletedAt.get(preset.name) ?? 0, presetStamp(preset)))
+  }
+  const live: WidgetPreset[] = []
+  const tombstones: WidgetPreset[] = []
+  for (const preset of byId.values()) {
+    if (preset.deleted === true) { tombstones.push(preset); continue }
+    const removedAt = preset.name ? deletedAt.get(preset.name) : undefined
+    if (removedAt !== undefined && presetStamp(preset) <= removedAt) continue
+    live.push(preset)
+  }
+  const byName = new Map<string, WidgetPreset>()
+  for (const preset of live) {
+    const current = byName.get(preset.name)
+    if (!current || presetStamp(preset) > presetStamp(current)) byName.set(preset.name, preset)
+  }
+  const kept = [...byName.values()].sort((a, b) => presetStamp(b) - presetStamp(a)).slice(0, MAX_WIDGET_PRESETS)
+  const keptTombstones = tombstones.sort((a, b) => presetStamp(b) - presetStamp(a)).slice(0, MAX_WIDGET_PRESET_TOMBSTONES)
+  return [...kept, ...keptTombstones]
+}
+
 /**
  * 合并本地与远端的同步载荷。
- * 待办按 revision/updatedAt 取新；附属数据按 id 取并集，打卡日志取并集，偏好以远端为准。
+ * 待办按 revision/updatedAt 取新；附属数据按 id 取并集，打卡日志取并集；
+ * 界面设置（偏好与小部件栏位）按载荷时间戳整体取较新的一方；
+ * 小部件预设按墓碑 + 同名去重合并，让删除也能同步。
  */
 export function mergeSyncPayload(local: SyncPayload, remote: SyncPayload): SyncPayload {
   const localExtras = normalizeExtras(local.extras)
   const remoteExtras = normalizeExtras(remote.extras)
+
+  // 设置类数据不能取并集：并集会复活已删除的栏位，固定取远端又会让本地改动上传不出去。
+  // 时间戳取自 settingsUpdatedAt（偏好/栏位真正被改动时打点）；旧数据没有该字段时按 0 处理，
+  // 并列保留本地，这样升级后第一次拉取不会把本地设置直接覆盖掉。
+  const localSettingsAt = Date.parse(localExtras.settingsUpdatedAt ?? '')
+  const remoteSettingsAt = Date.parse(remoteExtras.settingsUpdatedAt ?? '')
+  const hasLocalStamp = Number.isFinite(localSettingsAt)
+  const hasRemoteStamp = Number.isFinite(remoteSettingsAt)
+  // 旧载荷没有时间戳（0.2.6 之前）：一端栏位更多时以它为准，升级后第一次拉取就能拿到
+  // 另一台设备已添加的小部件栏；两端栏位一样多时仍保留本地。
+  const legacyRicherRemote = !hasLocalStamp && !hasRemoteStamp
+    && remoteExtras.widgets.length > localExtras.widgets.length
+  const useRemoteSettings = legacyRicherRemote
+    || (hasRemoteStamp && (!hasLocalStamp || remoteSettingsAt > localSettingsAt))
+  const settings = useRemoteSettings ? remoteExtras : localExtras
 
   const habitLogs: HabitLogMap = {}
   const habitIds = new Set([...Object.keys(localExtras.habitLogs), ...Object.keys(remoteExtras.habitLogs)])
@@ -80,9 +141,11 @@ export function mergeSyncPayload(local: SyncPayload, remote: SyncPayload): SyncP
     habitLogs,
     focusSessions: mergeById(localExtras.focusSessions, remoteExtras.focusSessions),
     memos: mergeMemos(localExtras.memos, remoteExtras.memos),
-    preferences: remoteExtras.preferences,
-    widgets: [...new Set([...localExtras.widgets, ...remoteExtras.widgets])],
-    widgetPresets: mergeById(localExtras.widgetPresets, remoteExtras.widgetPresets),
+    preferences: settings.preferences,
+    widgets: [...settings.widgets],
+    widgetPresets: mergeWidgetPresets(localExtras.widgetPresets, remoteExtras.widgetPresets),
+    // 设置时间戳跟随胜出的一方，合并结果重新落盘后才能继续参与下一次比较。
+    settingsUpdatedAt: settings.settingsUpdatedAt,
   }
 
   return {

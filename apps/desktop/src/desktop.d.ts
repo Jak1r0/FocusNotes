@@ -96,6 +96,7 @@ declare global {
         pick(): Promise<{ ok: boolean; image?: string; error?: string; canceled?: boolean }>
         clear(): Promise<{ ok: boolean }>
         setMode(mode: 'system' | 'image'): Promise<{ ok: boolean; mode?: 'system' | 'image' }>
+        apply(payload: { mode: 'system' | 'image'; image: string }): Promise<{ ok: boolean; image?: string; error?: string }>
       }
       close(): void
       getLaunchAtLogin(): Promise<{ ok?: boolean; enabled: boolean; error?: string }>

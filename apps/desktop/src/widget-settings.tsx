@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import { X } from 'lucide-react'
-import type { WidgetPreset } from '@focusnotes/core'
+import { MAX_WIDGET_PRESETS, MAX_WIDGET_PRESET_TOMBSTONES, type WidgetPreset } from '@focusnotes/core'
 import { useWorkspace } from './useWorkspace'
 import { WidgetSettingsPanel } from './components/WidgetSettingsPanel'
 import type { WidgetDisplayMode } from './desktop'
@@ -50,10 +50,16 @@ function WidgetSettingsApp() {
       motion: resolveMotion(ws.extras.preferences.ui.motion),
       widget: { ...ws.extras.preferences.widget },
       savedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     }
     ws.updateExtras((current) => ({
       ...current,
-      widgetPresets: [preset, ...current.widgetPresets.filter((item) => item.name !== preset.name)].slice(0, 8),
+      widgetPresets: [
+        preset,
+        ...current.widgetPresets.filter((item) => !item.deleted && item.name !== preset.name),
+      ].slice(0, MAX_WIDGET_PRESETS).concat(
+        current.widgetPresets.filter((item) => item.deleted).slice(-MAX_WIDGET_PRESET_TOMBSTONES),
+      ),
     }))
   }, [displayMode, ws])
 
@@ -68,7 +74,14 @@ function WidgetSettingsApp() {
   }, [ws, changeMode])
 
   const deletePreset = useCallback((id: string) => {
-    ws.updateExtras((current) => ({ ...current, widgetPresets: current.widgetPresets.filter((item) => item.id !== id) }))
+    // 墓碑：只标删除不真删，合并时靠 updatedAt 让删除传播到云端。
+    const removedAt = new Date().toISOString()
+    ws.updateExtras((current) => ({
+      ...current,
+      widgetPresets: current.widgetPresets.map((item) => (
+        item.id === id ? { ...item, deleted: true, updatedAt: removedAt } : item
+      )),
+    }))
   }, [ws])
 
   const enabled = ws.extras.preferences.ui.widgetEnabled
@@ -90,7 +103,7 @@ function WidgetSettingsApp() {
         widgetModeError={modeError}
         widget={ws.extras.preferences.widget}
         widgets={ws.extras.widgets}
-        widgetPresets={ws.extras.widgetPresets}
+        widgetPresets={ws.extras.widgetPresets.filter((item) => !item.deleted)}
         motion={resolveMotion(ws.extras.preferences.ui.motion)}
         onWidgetEnabled={setEnabled}
         onWidgetDisplayMode={(mode) => void changeMode(mode)}

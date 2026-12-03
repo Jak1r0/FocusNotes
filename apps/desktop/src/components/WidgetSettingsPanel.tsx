@@ -207,8 +207,8 @@ export function WidgetSettingsPanel(props: WidgetSettingsPanelProps) {
         {props.widgetPresets.map((preset) => (
           <div key={preset.id} className="preset-row">
             <span title={preset.name}>{preset.name}</span>
-            <button className="mini-action" onClick={() => props.onApplyPreset(preset.id)}>应用</button>
-            <button className="mini-action" onClick={() => props.onDeletePreset(preset.id)} aria-label={`删除预设 ${preset.name}`}>删除</button>
+            <button className="preset-action" onClick={() => props.onApplyPreset(preset.id)}>应用</button>
+            <button className="preset-action danger" onClick={() => props.onDeletePreset(preset.id)} aria-label={`删除预设 ${preset.name}`}>删除</button>
           </div>
         ))}
       </div> : <p className="settings-hint">保存显示方式、材质、动效和磁吸位置，之后一键切换。</p>}

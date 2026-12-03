@@ -1,18 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Bot, CheckCircle2, MessageSquarePlus, Settings2, Sparkles, Wand2 } from 'lucide-react'
 import {
-  assistantTaskContext,
+  assistantWorkspaceContext,
   dateKey,
   resolveAssistantStatus,
   isOverdue,
+  type FocusSession,
+  type Habit,
+  type HabitLogMap,
+  type Memo,
   type TodoDraft,
   type TodoItem,
+  type TodoList,
 } from '@focusnotes/core'
 import type { ViewId } from '../navigation'
 import { parseTodoInput } from '../recognition'
 
 interface AssistantViewProps {
   tasks: TodoItem[]
+  habits: Habit[]
+  habitLogs: HabitLogMap
+  memos: Memo[]
+  lists: TodoList[]
+  focusSessions: FocusSession[]
   onAddTask: (draft: TodoDraft) => void
   onNavigate: (view: ViewId) => void
   onOpenSettings: () => void
@@ -31,13 +41,15 @@ interface Message {
 const SUGGESTIONS = [
   '今天还有什么没做？',
   '添加任务 明天下午三点 提交周报',
+  '这周完成了哪些任务？',
+  '我的习惯坚持得怎么样？',
   '帮我回顾这周的完成情况',
   '我想开始一个专注',
 ]
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
-export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings, recognition, aiReady, aiStatus }: AssistantViewProps) {
+export function AssistantView({ tasks, habits, habitLogs, memos, lists, focusSessions, onAddTask, onNavigate, onOpenSettings, recognition, aiReady, aiStatus }: AssistantViewProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: uid(),
@@ -130,7 +142,12 @@ export function AssistantView({ tasks, onAddTask, onNavigate, onOpenSettings, re
     // 创建待办仍然走本地解析器，保证写操作确定可控；其余问题交给大模型。
     if (/添加|新建|记一下|提醒我/.test(text.trim())) return localAnswer(text)
     const result = await window.focusDesktop.ai.chat([
-      { role: 'system', content: '你是 FocusNotes 的本地任务助手。用简体中文简洁作答，优先给出具体行动建议，不编造数据。\n当前待办：\n' + assistantTaskContext(tasks) },
+      {
+        role: 'system',
+        content: '你是 FocusNotes 的本地任务助手，可以看到用户完整的工作区数据：未完成与已完成待办（含完成时间、备注与所属清单）、习惯与打卡记录、备忘录、清单和专注记录。'
+          + '用简体中文简洁作答，优先给出具体行动建议，不编造数据；引用数据时说明来自哪一部分。\n\n'
+          + assistantWorkspaceContext({ todos: tasks, habits, habitLogs, memos, lists, focusSessions }),
+      },
       ...messages.slice(-8).map((item) => ({ role: item.role, content: item.text })),
       { role: 'user', content: text },
     ])

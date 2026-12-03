@@ -245,7 +245,14 @@ export function useWorkspace(): WorkspaceApi {
   }, [desktop, store, writeWorkspace])
 
   const updateExtras = useCallback((patch: (current: WorkspaceExtras) => WorkspaceExtras) => {
-    const next = normalizeExtras(patch(extrasRef.current))
+    const current = extrasRef.current
+    const patched = patch(current)
+    // 偏好与栏位真正被替换时打点，同步时据此判断哪一端设置更新。
+    const next = normalizeExtras(
+      patched.preferences === current.preferences && patched.widgets === current.widgets
+        ? patched
+        : { ...patched, settingsUpdatedAt: new Date().toISOString() },
+    )
     changeVersion.current++
     extrasRef.current = next
     setExtras(next)

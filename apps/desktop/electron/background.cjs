@@ -76,6 +76,34 @@ async function pickBackground(parent) {
   }
 }
 
+function applyBackground(payload) {
+  const image = typeof payload?.image === 'string' ? payload.image : ''
+  if (!/^data:image\/(?:png|jpeg|jpg|webp);base64,/i.test(image)) {
+    return { ok: false, error: '背景图片数据无效。' }
+  }
+  let buffer
+  try {
+    buffer = Buffer.from(image.replace(/^data:image\/(?:png|jpeg|jpg|webp);base64,/i, ''), 'base64')
+  } catch {
+    return { ok: false, error: '背景图片数据无效。' }
+  }
+  if (!buffer.length) return { ok: false, error: '背景图片数据为空。' }
+  if (buffer.length > 32 * 1024 * 1024) return { ok: false, error: '背景图片不能超过 32MB。' }
+  try {
+    if (state.imagePath) {
+      try { fs.rmSync(state.imagePath, { force: true }) } catch { /* 忽略 */ }
+    }
+    const destination = path.join(app.getPath('userData'), 'custom-background.jpg')
+    fs.writeFileSync(destination, buffer)
+    state.imagePath = destination
+    state.mode = payload?.mode === 'system' ? 'system' : 'image'
+    saveState()
+    return { ok: true, image: imageDataUrl() || image }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : '写入背景图片失败。' }
+  }
+}
+
 function clearBackground() {
   if (state.imagePath) {
     try { fs.rmSync(state.imagePath, { force: true }) } catch { /* 忽略 */ }
@@ -85,4 +113,4 @@ function clearBackground() {
   return { ok: true }
 }
 
-module.exports = { initBackground, getBackground, setBackgroundMode, pickBackground, clearBackground }
+module.exports = { initBackground, getBackground, setBackgroundMode, pickBackground, clearBackground, applyBackground }

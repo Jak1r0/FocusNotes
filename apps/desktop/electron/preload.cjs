@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('focusDesktop', {
     pick: () => ipcRenderer.invoke('background:pick'),
     clear: () => ipcRenderer.invoke('background:clear'),
     setMode: (mode) => ipcRenderer.invoke('background:set-mode', mode),
+    apply: (payload) => ipcRenderer.invoke('background:apply', payload),
   },
   getLaunchAtLogin: () => ipcRenderer.invoke('app:get-launch'),
   setLaunchAtLogin: (value) => ipcRenderer.invoke('app:set-launch', value),

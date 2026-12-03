@@ -32,6 +32,10 @@ export const WIDGET_KINDS: Array<{ kind: WidgetKind; label: string; description:
 
 export const HABIT_GROUPS = ['其他', '健康', '学习', '工作', '生活'] as const
 export const HABIT_EMOJIS = ['🌱', '💧', '📖', '🏃', '🧘', '☀️', '🌙', '🎯', '💪', '🍎', '✍️', '🎧'] as const
+
+/** 小部件吸附位置与配色板的白名单，归一化与预设合并共用。 */
+export const VALID_WIDGET_SNAPS: WidgetSnap[] = ['none', 'top-left', 'top-right', 'bottom-left', 'bottom-right', 'top', 'follow-app']
+export const VALID_QUADRANT_PALETTES: QuadrantPaletteId[] = ['white', 'classic', 'klein', 'morandi', 'dusk']
 export const LIST_COLORS = ['#5b8cff', '#30d158', '#ff9f0a', '#ff453a', '#bf5af2', '#64d2ff', '#ffd60a', '#8e8e93']
 
 const DEFAULT_LIST_DEFS: Array<Pick<TodoList, 'id' | 'name' | 'color'>> = [
@@ -55,7 +59,7 @@ export const DEFAULT_PREFERENCES: WorkspacePreferences = {
   navOrder: ['today', 'pomodoro', 'habits', 'calendar', 'quadrant', 'widgets', 'search', 'assistant'],
   navHidden: ['search'],
   railExpanded: false,
-  ui: { themeMode: 'system', palette: 'tide', windowEffect: 'liquid', windowBlur: 14, windowOpacity: 100, alwaysOnTop: true, uiScale: 1, sidebarOpen: true, glassBackground: 'system', widgetEnabled: true, motion: 'full', liquidStrength: 50, windowBackgroundId: 'default', artworkBlur: 1, widgetDisplayMode: 'desktop', remindersEnabled: true, reminderLeadMinutes: 15, aiEndpoint: '', aiModel: '', aiTemperature: 0.4, taskRecognition: 'local' },
+  ui: { themeMode: 'system', palette: 'tide', windowEffect: 'liquid', windowBlur: 14, windowOpacity: 100, alwaysOnTop: true, uiScale: 1, sidebarOpen: true, glassBackground: 'system', widgetEnabled: true, motion: 'full', liquidStrength: 50, windowBackgroundId: 'default', artworkBlur: 1, backgroundImage: '', widgetDisplayMode: 'desktop', remindersEnabled: true, reminderLeadMinutes: 15, aiEndpoint: '', aiModel: '', aiTemperature: 0.4, taskRecognition: 'local' },
 }
 
 export const NAV_ITEMS: Array<{ id: NavId; label: string }> = [
@@ -431,6 +435,89 @@ function normalizeSession(value: unknown): FocusSession | null {
   }
 }
 
+/* ── 自定义背景图 ───────────────────────────── */
+/** 同步载荷里允许的最大 data URL 长度（约 4.5MB 字符串，对应 32MB 原图压缩后的 JPEG）。 */
+export const BACKGROUND_IMAGE_LIMIT = 4_500_000
+const BACKGROUND_IMAGE_PATTERN = /^data:image\/(?:png|jpeg|jpg|webp);base64,/i
+
+/** 只接受图片 data URL，拒绝任意字符串，避免同步载荷被无关内容撑大。 */
+function backgroundImageValue(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const raw = value.trim()
+  if (raw.length > BACKGROUND_IMAGE_LIMIT) return ''
+  return BACKGROUND_IMAGE_PATTERN.test(raw) ? raw : ''
+}
+
+/* ── 小部件预设 ─────────────────────────────── */
+export const MAX_WIDGET_PRESETS = 8
+export const MAX_WIDGET_PRESET_TOMBSTONES = 16
+
+function presetTime(preset: Pick<WidgetPreset, 'updatedAt' | 'savedAt'>): number {
+  const updated = Date.parse(preset.updatedAt ?? '')
+  if (Number.isFinite(updated)) return updated
+  const saved = Date.parse(preset.savedAt)
+  return Number.isFinite(saved) ? saved : 0
+}
+
+/**
+ * 归一化小部件预设：同 id 只留一份；同名只保留最近更新的一个；
+ * 删除墓碑（deleted=true）单独保留，用来把删除传播到其他设备。
+ */
+function normalizeWidgetPresets(value: unknown, fallback: WidgetPreferences): WidgetPreset[] {
+  if (!Array.isArray(value)) return []
+  const live: WidgetPreset[] = []
+  const tombstones: WidgetPreset[] = []
+  const ids = new Set<string>()
+  for (const item of value.slice(0, 64)) {
+    const preset = asRecord(item)
+    if (!preset) continue
+    const id = text(preset.id, '', 64)
+    if (!id || ids.has(id)) continue
+    ids.add(id)
+    const name = text(preset.name, '', 24)
+    const savedAt = typeof preset.savedAt === 'string' ? preset.savedAt : new Date().toISOString()
+    const updatedAt = typeof preset.updatedAt === 'string' ? preset.updatedAt : savedAt
+    if (preset.deleted === true) {
+      tombstones.push({ id, name, displayMode: 'floating', motion: 'full', widget: fallback, savedAt, updatedAt, deleted: true })
+      continue
+    }
+    if (!name) continue
+    const displayMode: WidgetPreset['displayMode'] = preset.displayMode === 'desktop' || preset.displayMode === 'normal' ? preset.displayMode : 'floating'
+    const motion: WidgetPreset['motion'] = preset.motion === 'light' || preset.motion === 'off' ? preset.motion : 'full'
+    const presetWidget = asRecord(preset.widget) ?? {}
+    const widget: WidgetPreferences = {
+      ...fallback,
+      material: presetWidget.material === 'frosted' ? 'liquid'
+        : presetWidget.material === 'classic' || presetWidget.material === 'liquid' ? presetWidget.material : fallback.material,
+      opacity: numberIn(presetWidget.opacity, fallback.opacity, 20, 100),
+      glassTransparency: numberIn(presetWidget.glassTransparency, fallback.glassTransparency, 0, 100),
+      glassBlur: numberIn(presetWidget.glassBlur, fallback.glassBlur, 0, 32),
+      glassStrength: numberIn(presetWidget.glassStrength ?? fallback.glassStrength, fallback.glassStrength, 0, 100),
+      darkMode: presetWidget.darkMode === 'light' || presetWidget.darkMode === 'dark' ? presetWidget.darkMode : fallback.darkMode,
+      alwaysOnTop: presetWidget.alwaysOnTop !== false,
+      snap: typeof presetWidget.snap === 'string' && VALID_WIDGET_SNAPS.includes(presetWidget.snap as WidgetSnap) ? presetWidget.snap as WidgetSnap : fallback.snap,
+      fontSize: numberIn(presetWidget.fontSize, fallback.fontSize, 80, 140),
+      locked: presetWidget.locked === true,
+      clickThrough: presetWidget.clickThrough === true,
+      motto: text(presetWidget.motto, fallback.motto, 80) || fallback.motto,
+      quadrantPalette: VALID_QUADRANT_PALETTES.includes(presetWidget.quadrantPalette as QuadrantPaletteId)
+        ? presetWidget.quadrantPalette as QuadrantPaletteId
+        : fallback.quadrantPalette,
+      pinnedWidget: WIDGET_KINDS.some((entry) => entry.kind === presetWidget.pinnedWidget) ? presetWidget.pinnedWidget as WidgetKind : null,
+    }
+    live.push({ id, name, displayMode, motion, widget, savedAt, updatedAt })
+  }
+  // 同名只保留最近更新的一个，顺带清掉云端已堆积的同名历史数据。
+  const byName = new Map<string, WidgetPreset>()
+  for (const preset of live) {
+    const current = byName.get(preset.name)
+    if (!current || presetTime(preset) >= presetTime(current)) byName.set(preset.name, preset)
+  }
+  const kept = [...byName.values()].sort((a, b) => presetTime(b) - presetTime(a)).slice(0, MAX_WIDGET_PRESETS)
+  const keptTombstones = tombstones.sort((a, b) => presetTime(b) - presetTime(a)).slice(0, MAX_WIDGET_PRESET_TOMBSTONES)
+  return [...kept, ...keptTombstones]
+}
+
 export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtras {
   const fallback = createDefaultExtras(now)
   const record = asRecord(value)
@@ -560,6 +647,7 @@ export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtr
       liquidStrength: numberIn(uiRecord.liquidStrength, DEFAULT_PREFERENCES.ui.liquidStrength, 0, 100),
       windowBackgroundId: text(uiRecord.windowBackgroundId, DEFAULT_PREFERENCES.ui.windowBackgroundId, 60) || DEFAULT_PREFERENCES.ui.windowBackgroundId,
       artworkBlur: numberIn(uiRecord.artworkBlur, DEFAULT_PREFERENCES.ui.artworkBlur, 0, 32),
+      backgroundImage: backgroundImageValue(uiRecord.backgroundImage),
       widgetDisplayMode: uiRecord.widgetDisplayMode === 'floating' || uiRecord.widgetDisplayMode === 'normal' ? uiRecord.widgetDisplayMode : 'desktop',
       remindersEnabled: uiRecord.remindersEnabled !== false,
       reminderLeadMinutes: numberIn(uiRecord.reminderLeadMinutes, DEFAULT_PREFERENCES.ui.reminderLeadMinutes, 0, 10080),
@@ -580,51 +668,12 @@ export function normalizeExtras(value: unknown, now = new Date()): WorkspaceExtr
   }
   if (!widgets.length) widgets.push('tasks')
 
-  const widgetPresets: WidgetPreset[] = []
-  const presetIds = new Set<string>()
-  if (Array.isArray(record.widgetPresets)) {
-    for (const item of record.widgetPresets.slice(0, 8)) {
-      const preset = asRecord(item)
-      if (!preset) continue
-      const id = text(preset.id, '', 64)
-      const name = text(preset.name, '', 24)
-      if (!id || !name || presetIds.has(id)) continue
-      presetIds.add(id)
-      const displayMode = preset.displayMode === 'desktop' || preset.displayMode === 'normal' ? preset.displayMode : 'floating'
-      const motion = preset.motion === 'light' || preset.motion === 'off' ? preset.motion : 'full'
-      const presetWidget = asRecord(preset.widget) ?? {}
-      const widget: WidgetPreferences = {
-        ...preferences.widget,
-        material: presetWidget.material === 'frosted' ? 'liquid'
-          : presetWidget.material === 'classic' || presetWidget.material === 'liquid' ? presetWidget.material : preferences.widget.material,
-        opacity: numberIn(presetWidget.opacity, preferences.widget.opacity, 20, 100),
-        glassTransparency: numberIn(presetWidget.glassTransparency, preferences.widget.glassTransparency, 0, 100),
-        glassBlur: numberIn(presetWidget.glassBlur, preferences.widget.glassBlur, 0, 32),
-        glassStrength: numberIn(presetWidget.glassStrength ?? preferences.widget.glassStrength, preferences.widget.glassStrength, 0, 100),
-        darkMode: presetWidget.darkMode === 'light' || presetWidget.darkMode === 'dark' ? presetWidget.darkMode : preferences.widget.darkMode,
-        alwaysOnTop: presetWidget.alwaysOnTop !== false,
-        snap: typeof presetWidget.snap === 'string' && validSnaps.includes(presetWidget.snap as WidgetSnap) ? presetWidget.snap as WidgetSnap : preferences.widget.snap,
-        fontSize: numberIn(presetWidget.fontSize, preferences.widget.fontSize, 80, 140),
-        locked: presetWidget.locked === true,
-        clickThrough: presetWidget.clickThrough === true,
-        motto: text(presetWidget.motto, preferences.widget.motto, 80) || preferences.widget.motto,
-        quadrantPalette: validQuadrantPalettes.includes(presetWidget.quadrantPalette as QuadrantPaletteId)
-          ? presetWidget.quadrantPalette as QuadrantPaletteId
-          : preferences.widget.quadrantPalette,
-        pinnedWidget: WIDGET_KINDS.some((item) => item.kind === presetWidget.pinnedWidget) ? presetWidget.pinnedWidget as WidgetKind : null,
-      }
-      widgetPresets.push({
-        id,
-        name,
-        displayMode,
-        motion,
-        widget,
-        savedAt: typeof preset.savedAt === 'string' ? preset.savedAt : new Date().toISOString(),
-      })
-    }
-  }
+  const widgetPresets = normalizeWidgetPresets(record.widgetPresets, preferences.widget)
 
   const memos = normalizeMemos(record.memos)
 
-  return { version: 2, lists, habits, habitLogs, focusSessions, memos, preferences, widgets, widgetPresets }
+  return {
+    version: 2, lists, habits, habitLogs, focusSessions, memos, preferences, widgets, widgetPresets,
+    settingsUpdatedAt: text(record.settingsUpdatedAt, '', 40),
+  }
 }

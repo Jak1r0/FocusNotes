@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto')
 const { execFile, execFileSync } = require('node:child_process')
 const maintenance = require('./maintenance.cjs')
 const { glassWallpaper } = require('./wallpaper.cjs')
-const { initBackground, getBackground, setBackgroundMode, pickBackground, clearBackground } = require('./background.cjs')
+const { initBackground, getBackground, setBackgroundMode, pickBackground, clearBackground, applyBackground } = require('./background.cjs')
 
 const development = !app.isPackaged
 const launchHidden = process.argv.includes('--hidden')
@@ -977,6 +977,8 @@ function createWidgetWindow() {
 
 let widgetShouldShow = false
 
+const WIDGET_SETTINGS_CORNER_RADIUS = 14
+
 function createWidgetSettingsWindow() {
   if (widgetSettingsWindow && !widgetSettingsWindow.isDestroyed()) {
     if (widgetSettingsWindow.isMinimized()) widgetSettingsWindow.restore()
@@ -992,7 +994,8 @@ function createWidgetSettingsWindow() {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    backgroundMaterial: 'acrylic',
+    // 原生 acrylic 会画在 CSS 圆角之外的矩形区域，导致四角黑边；改用无材质 + 窗口形状裁剪。
+    backgroundMaterial: 'none',
     icon: appIcon(),
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -1004,6 +1007,7 @@ function createWidgetSettingsWindow() {
       sandbox: true,
     },
   })
+  trackRoundedWindow(widgetSettingsWindow, WIDGET_SETTINGS_CORNER_RADIUS)
   if (process.env.VITE_DEV_SERVER_URL) widgetSettingsWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}widget-settings.html`)
   else widgetSettingsWindow.loadFile(path.join(__dirname, '../dist/widget-settings.html'))
   widgetSettingsWindow.once('ready-to-show', () => { widgetSettingsWindow.show(); widgetSettingsWindow.focus() })
@@ -1065,6 +1069,11 @@ function registerIpc() {
   ipcMain.handle('background:set-mode', (event, mode) => {
     if (event.sender !== mainWindow?.webContents) return { ok: false }
     return setBackgroundMode(mode)
+  })
+  // 同步下来的背景图由主进程落盘，再回给渲染层使用，避免每台设备各存一份。
+  ipcMain.handle('background:apply', (event, payload) => {
+    if (event.sender !== mainWindow?.webContents) return { ok: false, error: '无权修改背景图片。' }
+    return applyBackground(payload)
   })
   ipcMain.on('window:minimize', () => hideToTray(true))
   ipcMain.on('window:close', () => hideToTray(false))
@@ -1636,9 +1645,12 @@ ipcMain.handle('ai:chat', async (_event, payload) => {
   const url = /\/chat\/completions$/.test(endpoint)
     ? endpoint
     : `${endpoint.replace(/\/v1$/, '')}/v1/chat/completions`
-  const messages = Array.isArray(payload?.messages)
-    ? payload.messages.filter((item) => item && typeof item.content === 'string' && ['system', 'user', 'assistant'].includes(item.role)).slice(-24)
+  const incoming = Array.isArray(payload?.messages)
+    ? payload.messages.filter((item) => item && typeof item.content === 'string' && ['system', 'user', 'assistant'].includes(item.role))
     : []
+  // 系统提示词永远保留，只截断对话历史，否则长上下文会把工作区数据裁掉。
+  const system = incoming.filter((item) => item.role === 'system').slice(0, 1)
+  const messages = [...system, ...incoming.filter((item) => item.role !== 'system').slice(-23)]
   if (!messages.length) return { ok: false, error: '没有可发送的消息。' }
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 30000)

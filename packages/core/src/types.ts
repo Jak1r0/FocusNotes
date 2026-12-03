@@ -140,6 +140,10 @@ export interface WidgetPreset {
   motion: 'full' | 'light' | 'off'
   widget: WidgetPreferences
   savedAt: string
+  /** 最近一次保存或删除的时间，同步时按它判定同名预设的新旧。 */
+  updatedAt?: string
+  /** 删除墓碑：true 表示这个 id 已被删除，同步时用来传播删除而不是并集复活。 */
+  deleted?: boolean
 }
 
 /** 与窗口/界面相关、需要随个人档案同步的设置。 */
@@ -161,6 +165,11 @@ export interface UiPreferences {
   windowBackgroundId: string
   /** 图片背景模糊强度。 */
   artworkBlur: number
+  /**
+   * 自定义玻璃背景图（data URL）。会随档案一起同步到其他设备；
+   * 空字符串表示本机没有上传背景图，使用预设背景色板。
+   */
+  backgroundImage: string
   /** 小部件展示方式。 */
   widgetDisplayMode: 'floating' | 'normal' | 'desktop'
   /** 全局提醒开关与提前分钟数。 */
@@ -223,4 +232,9 @@ export interface WorkspaceExtras {
   widgets: WidgetKind[]
   /** 小组件布局预设（随个人档案保存）。 */
   widgetPresets: WidgetPreset[]
+  /**
+   * 偏好与小部件栏位最后一次被改动的时间（ISO）。
+   * 同步时用它判断哪一端设置更新，避免设置类数据取并集后复活旧栏位。
+   */
+  settingsUpdatedAt?: string
 }

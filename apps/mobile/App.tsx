@@ -179,7 +179,14 @@ export default function App() {
   const fontScale = extras.preferences.widget.fontSize / 100
 
   const updateExtras = useCallback(async (update: (current: WorkspaceExtras) => WorkspaceExtras) => {
-    const next = normalizeExtras(update(extrasRef.current))
+    const currentExtras = extrasRef.current
+    const patched = update(currentExtras)
+    // 偏好、小部件栏位或预设变了才打设置时间戳，供两端同步时整体比较新。
+    const touchesSettings = patched.preferences !== currentExtras.preferences
+      || patched.widgets !== currentExtras.widgets
+      || patched.widgetPresets !== currentExtras.widgetPresets
+    const withStamp = touchesSettings ? { ...patched, settingsUpdatedAt: new Date().toISOString() } : patched
+    const next = normalizeExtras(withStamp)
     extrasRef.current = next
     setExtras(next)
     await AsyncStorage.setItem('focusnotes.extras.v1', JSON.stringify(next))

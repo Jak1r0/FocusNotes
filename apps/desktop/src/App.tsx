@@ -6,6 +6,8 @@ import {
   FONT_OPTIONS,
   isAnniversary,
   LIST_COLORS,
+  MAX_WIDGET_PRESETS,
+  MAX_WIDGET_PRESET_TOMBSTONES,
   sortTodos,
   todayCompletion,
   type TodoDraft,
@@ -270,10 +272,16 @@ export default function App() {
       motion,
       widget: { ...ws.extras.preferences.widget },
       savedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     }
     ws.updateExtras((current) => ({
       ...current,
-      widgetPresets: [preset, ...current.widgetPresets.filter((item) => item.name !== preset.name)].slice(0, 8),
+      widgetPresets: [
+        preset,
+        ...current.widgetPresets.filter((item) => !item.deleted && item.name !== preset.name),
+      ].slice(0, MAX_WIDGET_PRESETS).concat(
+        current.widgetPresets.filter((item) => item.deleted).slice(-MAX_WIDGET_PRESET_TOMBSTONES),
+      ),
     }))
   }, [widgetDisplayMode, motion, ws.extras.preferences.widget, ws.updateExtras])
   const applyWidgetPreset = useCallback((id: string) => {
@@ -287,7 +295,14 @@ export default function App() {
     void changeWidgetMode(preset.displayMode)
   }, [widgetPresets, ws.updateExtras, changeWidgetMode])
   const deleteWidgetPreset = useCallback((id: string) => {
-    ws.updateExtras((current) => ({ ...current, widgetPresets: current.widgetPresets.filter((item) => item.id !== id) }))
+    // 墓碑：只标删除不真删，合并时靠 updatedAt 让删除传播到云端。
+    const removedAt = new Date().toISOString()
+    ws.updateExtras((current) => ({
+      ...current,
+      widgetPresets: current.widgetPresets.map((item) => (
+        item.id === id ? { ...item, deleted: true, updatedAt: removedAt } : item
+      )),
+    }))
   }, [ws.updateExtras])
   const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const [sunInfo, setSunInfo] = useState<{ city: string; sunrise: number; sunset: number } | null>(null)
@@ -343,15 +358,58 @@ export default function App() {
     if (!ws.ready || hydratedUi !== ws.extras.preferences.ui) return
     void window.focusDesktop?.background.setMode(glassBackground)
   }, [glassBackground, ws.ready, ws.extras.preferences.ui, hydratedUi])
+
+  // 背景图跟着偏好一起同步：本地换了图会写进 ui.backgroundImage，
+  // 云端拉下来的偏好则由这里应用到主进程，避免只在当前设备生效。
+  const appliedBackgroundRef = useRef('')
+  const syncedBackground = ws.extras.preferences.ui.backgroundImage
+  useEffect(() => {
+    if (!ws.ready) return
+    let alive = true
+    const syncBackground = async () => {
+      if (syncedBackground) {
+        if (appliedBackgroundRef.current === syncedBackground) return
+        const applied = await window.focusDesktop?.background.apply?.({ mode: glassBackground, image: syncedBackground })
+        if (!alive) return
+        if (applied?.ok) {
+          appliedBackgroundRef.current = syncedBackground
+          setGlassImage(applied.image ?? syncedBackground)
+        }
+        return
+      }
+      if (glassBackground !== 'image') {
+        appliedBackgroundRef.current = ''
+        return
+      }
+      // 0.2.5 升级：本地已有图片但偏好里还没记录，写回偏好后就能随同步下发。
+      const local = await window.focusDesktop?.background.get()
+      if (!alive || !local?.image) return
+      const image = local.image
+      setGlassImage(image)
+      ws.updateExtras((current) => (
+        current.preferences.ui.backgroundImage === image
+          ? current
+          : { ...current, preferences: { ...current.preferences, ui: { ...current.preferences.ui, backgroundImage: image } } }
+      ))
+    }
+    void syncBackground().catch(() => undefined)
+    return () => { alive = false }
+  }, [ws.ready, syncedBackground, glassBackground, ws.updateExtras])
   const pickGlassBackground = useCallback(async () => {
     setBackgroundBusy(true)
     setBackgroundError('')
     try {
       const result = await window.focusDesktop?.background.pick()
       if (result?.ok) {
-        setGlassImage(result.image ?? null)
+        const image = result.image ?? ''
+        appliedBackgroundRef.current = image
+        setGlassImage(image || null)
         setWindowBackgroundId('default')
         setGlassBackground('image')
+        ws.updateExtras((current) => ({
+          ...current,
+          preferences: { ...current.preferences, ui: { ...current.preferences.ui, backgroundImage: image } },
+        }))
       } else if (!result?.canceled) {
         setBackgroundError(result?.error || '选择背景图片失败。')
       }
@@ -360,13 +418,18 @@ export default function App() {
     } finally {
       setBackgroundBusy(false)
     }
-  }, [])
+  }, [ws.updateExtras])
   const clearGlassBackground = useCallback(async () => {
     await window.focusDesktop?.background.clear()
+    appliedBackgroundRef.current = ''
     setGlassImage(null)
     setGlassBackground('system')
     setBackgroundError('')
-  }, [])
+    ws.updateExtras((current) => ({
+      ...current,
+      preferences: { ...current.preferences, ui: { ...current.preferences.ui, backgroundImage: '' } },
+    }))
+  }, [ws.updateExtras])
   useEffect(() => {
     window.focusDesktop?.setWidgetEnabled(widgetEnabled)
     window.localStorage.setItem('focusnotes.widget', String(widgetEnabled))
@@ -689,7 +752,20 @@ export default function App() {
   } else if (view === 'assistant') {
     title = 'AI 助手'
     subtitle = '本地运行，数据不出设备'
-    content = <AssistantView tasks={active} onAddTask={(draft) => void run(ws.addTask(draft))} onNavigate={setView} onOpenSettings={() => setSettingsPage('ai')} recognition={recognition} aiReady={aiReady} aiStatus={aiStatus} />
+    content = <AssistantView
+      tasks={active}
+      habits={ws.extras.habits}
+      habitLogs={ws.extras.habitLogs}
+      memos={ws.extras.memos}
+      lists={lists}
+      focusSessions={ws.extras.focusSessions}
+      onAddTask={(draft) => void run(ws.addTask(draft))}
+      onNavigate={setView}
+      onOpenSettings={() => setSettingsPage('ai')}
+      recognition={recognition}
+      aiReady={aiReady}
+      aiStatus={aiStatus}
+    />
   } else if (view === 'widgets') {
     title = '概览'
     subtitle = '一屏看到今天'
@@ -787,9 +863,8 @@ export default function App() {
         if (!alive || current.profile.id !== profileId) return
         if (remote && !current.saveError) {
           const merged = mergeSyncPayload(buildSyncPayload(current.todos, current.extras), remote)
-          await current.replaceAll(merged.todos, {
-            ...merged.extras, preferences: current.extras.preferences, widgets: current.extras.widgets,
-          }, profileId)
+          // 合并结果里的偏好与小部件栏必须整体落盘，否则只有任务栏会被同步进来。
+          await current.replaceAll(merged.todos, merged.extras, profileId)
         }
         if (!alive) return
         const target = { profileId, config }
@@ -903,7 +978,7 @@ export default function App() {
     widgetDisplayMode={widgetDisplayMode}
     widgetModePending={widgetModePending}
     widgetModeError={widgetModeError}
-    widgetPresets={widgetPresets}
+    widgetPresets={widgetPresets.filter((item) => !item.deleted)}
     widgets={ws.extras.widgets}
     onWidgetEnabled={(value) => { setWidgetEnabled(value); window.focusDesktop?.setWidgetEnabled?.(value) }}
     onWidgetDisplayMode={(mode) => void changeWidgetMode(mode)}
