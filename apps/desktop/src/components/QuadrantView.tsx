@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, GripVertical, LayoutGrid } from 'lucide-react'
-import { dateKey, getQuadrant, QUADRANTS, type Quadrant, type TodoDraft, type TodoItem } from '@focusnotes/core'
+import { getQuadrant, isOverdue, QUADRANTS, type Quadrant, type TodoDraft, type TodoItem } from '@focusnotes/core'
+import { formatDue } from '../date'
 import { QUADRANT_GRID_ORDER, QUADRANT_ICONS } from '../taskIcons'
 
 interface QuadrantViewProps {
@@ -15,6 +16,7 @@ export function QuadrantView({ tasks, onToggle, onEdit, onUpdate }: QuadrantView
   const [over, setOver] = useState<Quadrant | null>(null)
   const open = tasks.filter((todo) => !todo.deleted && !todo.completed)
   const done = tasks.filter((todo) => !todo.deleted && todo.completed).slice(0, 6)
+  const now = new Date()
 
   const drop = (quadrant: Quadrant) => {
     if (!dragging) return
@@ -51,24 +53,27 @@ export function QuadrantView({ tasks, onToggle, onEdit, onUpdate }: QuadrantView
                 {items.length === 0 ? (
                   <p className="quadrant-empty">把任务拖到这里</p>
                 ) : (
-                  items.map((todo) => (
-                    <div
-                      key={todo.id}
-                      className="quadrant-task"
-                      draggable
-                      onDragStart={() => setDragging(todo.id)}
-                      onDragEnd={() => { setDragging(null); setOver(null) }}
-                    >
-                      <GripVertical size={13} className="drag-handle" />
-                      <button className="mini-check" onClick={() => onToggle(todo.id)} aria-label="完成">
-                        <Check size={10} />
-                      </button>
-                      <button className="quadrant-task-main" onClick={() => onEdit(todo)}>
-                        <span>{todo.title}</span>
-                        {todo.dueAt && <small className={dateKey(todo.dueAt) < dateKey(new Date()) ? 'overdue' : ''}>{new Date(todo.dueAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</small>}
-                      </button>
-                    </div>
-                  ))
+                  items.map((todo) => {
+                    const deadline = todo.dueAt && Number.isFinite(Date.parse(todo.dueAt)) ? todo.dueAt : null
+                    return (
+                      <div
+                        key={todo.id}
+                        className="quadrant-task"
+                        draggable
+                        onDragStart={() => setDragging(todo.id)}
+                        onDragEnd={() => { setDragging(null); setOver(null) }}
+                      >
+                        <GripVertical size={13} className="drag-handle" />
+                        <button className="mini-check" onClick={() => onToggle(todo.id)} aria-label="完成">
+                          <Check size={10} />
+                        </button>
+                        <button className="quadrant-task-main" onClick={() => onEdit(todo)}>
+                          <span>{todo.title}</span>
+                          {deadline && <time dateTime={deadline} className={isOverdue(todo, now) ? 'overdue' : undefined}>{formatDue(todo, now)}</time>}
+                        </button>
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </section>
