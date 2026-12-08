@@ -43,10 +43,12 @@ export function WidgetView({ widgets, tasks, anniversaries, lists, habits, habit
   const open = tasks.filter((todo) => !todo.deleted && !todo.completed)
   const today = dateKey(new Date())
   const dueToday = open.filter((todo) => todo.dueAt && dateKey(todo.dueAt) === today)
-  const countdowns = useMemo(
-    () => anniversaries.slice(0, 3),
-    [anniversaries],
-  )
+  const countdowns = useMemo(() => {
+    const now = Date.now()
+    return anniversaries
+      .filter((todo) => !todo.completed && todo.dueAt && Date.parse(todo.dueAt) >= now)
+      .slice(0, 3)
+  }, [anniversaries])
   const activeHabits = habits.filter((habit) => !habit.archived)
 
   if (widgets.length === 0) {

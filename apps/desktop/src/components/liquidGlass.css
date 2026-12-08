@@ -30,6 +30,17 @@
     --liquid-diffusion: calc(5px - 4px * var(--liquid-strength, .5));
     --liquid-filter: blur(var(--liquid-diffusion)) saturate(1.18) url("#focusnotes-liquid-lens");
   }
+  /* SVG 折射透镜扩展到大面板：卡片、对话框、侧栏 */
+  .app-shell.effect-liquid:has(.liquid-glass-definitions) :where(.card, .task-section > .empty-state, .task-list, .mini-list, .habit-card, .quadrant-panel, .widget-card, .stat-card,
+    .countdown-card, .memos-list, .memos-editor) {
+    backdrop-filter: blur(10px) saturate(1.12) url("#focusnotes-liquid-lens");
+  }
+  .app-shell.effect-liquid:has(.liquid-glass-definitions) :is(.settings-dialog, .modal, .search-dialog, .confirm-dialog, .profile-dialog) {
+    backdrop-filter: blur(16px) saturate(1.12) url("#focusnotes-liquid-lens");
+  }
+  .app-shell.effect-liquid:has(.liquid-glass-definitions) :is(.icon-rail, .sidebar) {
+    backdrop-filter: blur(12px) url("#focusnotes-liquid-lens");
+  }
 }
 
 :root[data-theme='dark'] .app-shell.effect-liquid {
@@ -197,6 +208,23 @@
 
 :root[data-motion='off'] .app-shell.effect-liquid :is(.topbar-actions .icon-button, .quick-add-field, .glass-nav-control) {
   --glass-spot: 50% 25%;
+}
+
+/* 高透交互态：控件交互时降低模糊度，提升透明度——磨砂面板 + 高透控件 */
+.app-shell.effect-liquid {
+  --liquid-control-filter: blur(calc(3px - 2px * var(--liquid-strength, .5))) saturate(1.05);
+}
+
+.app-shell.effect-liquid .topbar-actions:has(.icon-button:is(:hover, :focus-visible)) {
+  backdrop-filter: var(--liquid-control-filter);
+}
+
+.app-shell.effect-liquid .quick-add-field:is(:hover, :focus-within) {
+  backdrop-filter: var(--liquid-control-filter);
+}
+
+.app-shell.effect-liquid .glass-nav-control:is(:hover, :focus-visible) {
+  backdrop-filter: var(--liquid-control-filter);
 }
 :root[data-motion='off'] .app-shell.effect-liquid :is(.topbar-actions .icon-button, .glass-nav-control)::before { transform: none; }
 

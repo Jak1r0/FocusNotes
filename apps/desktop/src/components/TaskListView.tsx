@@ -65,7 +65,7 @@ export function TaskListView({
   aiReady,
 }: TaskListViewProps) {
   const [showCompleted, setShowCompleted] = useState(!today)
-  const upcoming = countdown.filter((todo) => !todo.completed && todo.dueAt && !todo.deleted).slice(0, 4)
+  const upcoming = countdown.filter((todo) => !todo.completed && todo.dueAt && !todo.deleted && dayDiff(todo.dueAt) >= 0).slice(0, 4)
   const now = new Date()
   const groups = today
     ? [

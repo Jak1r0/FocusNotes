@@ -20,6 +20,7 @@ import {
   habitDayCount,
   habitStreak,
   isAnniversary,
+  isTaskTodo,
   isDateKey,
   isHabitScheduled,
   mergeSyncedTodos,
@@ -236,7 +237,7 @@ export default function App() {
 
   useEffect(() => {
     const widget = NativeModules.FocusNotesWidget as WidgetModule | undefined
-    const payload = todos.filter((todo) => !todo.completed && !todo.deleted).slice(0, 12).map((todo) => ({ id: todo.id, title: todo.title, dueAt: todo.dueAt, tags: todo.tags, color: QUADRANTS[quadrantOf(todo)].color }))
+    const payload = todos.filter((todo) => !todo.completed && !todo.deleted && isTaskTodo(todo)).slice(0, 12).map((todo) => ({ id: todo.id, title: todo.title, dueAt: todo.dueAt, tags: todo.tags, color: QUADRANTS[quadrantOf(todo)].color }))
     widget?.updateTodos(JSON.stringify(payload))
   }, [todos])
 
@@ -980,7 +981,7 @@ export default function App() {
           <Text style={styles.syncNote}>云盘同步通过 Android 文件选择器访问你授权的云盘，不会把数据上传到 FocusNotes 服务器。</Text>
       </ScrollView>}
     </KeyboardAvoidingView>
-    <CountdownView visible={countdownOpen} todos={todos} onClose={() => setCountdownOpen(false)} onEdit={(todo) => { setCountdownOpen(false); setEditing(todo) }} />
+    <CountdownView visible={countdownOpen} todos={todos} onClose={() => setCountdownOpen(false)} onEdit={(todo) => { setCountdownOpen(false); setEditing(todo) }} onComplete={(id) => run(store.toggle(id))} onDelete={(todo) => confirmDelete(todo)} />
     {editing && <EditTodoModal
       todo={editing === 'new' ? undefined : editing}
       lists={activeLists}

@@ -74,6 +74,14 @@ class WidgetMirrorWorker(context: Context, params: WorkerParameters) : Worker(co
             for (index in 0 until source.length()) {
                 val todo = source.optJSONObject(index) ?: continue
                 if (todo.optBoolean("completed") || todo.optBoolean("deleted")) continue
+                val tags = todo.optJSONArray("tags")
+                if (tags != null) {
+                    var isAnniversary = false
+                    for (i in 0 until tags.length()) {
+                        if (tags.optString(i).trim() == "纪念日") { isAnniversary = true; break }
+                    }
+                    if (isAnniversary) continue
+                }
                 result.put(JSONObject().apply {
                     put("id", todo.optString("id"))
                     put("title", todo.optString("title"))

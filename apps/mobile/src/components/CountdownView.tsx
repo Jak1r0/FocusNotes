@@ -1,6 +1,6 @@
 import { Modal, StyleSheet } from 'react-native'
 import { ThemedPressable as Pressable, ThemedText as Text, ThemedView as View } from '../theme'
-import { CalendarHeart, ChevronLeft } from 'lucide-react-native'
+import { CalendarHeart, Check, ChevronLeft, Trash2 } from 'lucide-react-native'
 import type { TodoItem } from '@focusnotes/core'
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
   todos: TodoItem[]
   onClose(): void
   onEdit(todo: TodoItem): void
+  onComplete(id: string): void
+  onDelete(todo: TodoItem): void
 }
 
 function daysUntil(iso: string, now: Date): number {
@@ -22,13 +24,16 @@ function label(days: number): string {
   return `${days}天后`
 }
 
-export function CountdownView({ visible, todos, onClose, onEdit }: Props) {
+export function CountdownView({ visible, todos, onClose, onEdit, onComplete, onDelete }: Props) {
   const now = new Date()
-  const upcoming = todos
-    .filter((todo) => !todo.deleted && !todo.completed && todo.tags.includes('纪念日') && todo.dueAt)
+  const all = todos
+    .filter((todo) => !todo.deleted && todo.completed === false && todo.tags.includes('纪念日') && todo.dueAt)
     .map((todo) => ({ todo, days: daysUntil(todo.dueAt!, now) }))
-    .filter((item) => item.days >= 0)
+
+  const upcoming = all.filter((item) => item.days >= 0)
     .sort((a, b) => a.days - b.days || Date.parse(a.todo.dueAt!) - Date.parse(b.todo.dueAt!))
+  const past = all.filter((item) => item.days < 0)
+    .sort((a, b) => b.days - a.days || Date.parse(b.todo.dueAt!) - Date.parse(a.todo.dueAt!))
 
   return <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
     <View style={styles.container}>
@@ -53,6 +58,31 @@ export function CountdownView({ visible, todos, onClose, onEdit }: Props) {
           <Text style={styles.emptyTitle}>还没有纪念日</Text>
           <Text style={styles.emptyText}>新建待办时点「纪念日」，或用智能识别说出「明年十月一是生日」。</Text>
         </View>}
+
+        {past.length > 0 && (
+          <View style={styles.pastSection}>
+            <Text style={styles.pastHeading}>已过 {past.length} 个</Text>
+            {past.map(({ todo }) => (
+              <View key={todo.id} style={styles.pastCard}>
+                <View style={styles.pastCardLeft}>
+                  <CalendarHeart size={16} color="#8e8d93" />
+                  <View style={styles.pastCardText}>
+                    <Text style={styles.pastTitle} numberOfLines={1}>{todo.title}</Text>
+                    <Text style={styles.pastDate}>{new Date(todo.dueAt!).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}</Text>
+                  </View>
+                </View>
+                <View style={styles.pastActions}>
+                  <Pressable style={styles.pastBtn} onPress={() => onComplete(todo.id)} accessibilityLabel="完成">
+                    <Check size={16} color="#30d158" />
+                  </Pressable>
+                  <Pressable style={styles.pastBtn} onPress={() => onDelete(todo)} accessibilityLabel="删除">
+                    <Trash2 size={16} color="#ff3b30" />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     </View>
   </Modal>
@@ -74,4 +104,13 @@ const styles = StyleSheet.create({
   empty: { minHeight: 260, alignItems: 'center', justifyContent: 'center', gap: 10 },
   emptyTitle: { marginTop: 6, fontSize: 16, fontWeight: '600' },
   emptyText: { maxWidth: 260, color: '#6e6e73', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  pastSection: { marginTop: 20, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e5e5ea' },
+  pastHeading: { color: '#8e8d93', fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  pastCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, padding: 10, borderRadius: 12, backgroundColor: '#f5f5f7' },
+  pastCardLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  pastCardText: { flex: 1, minWidth: 0 },
+  pastTitle: { fontSize: 13, fontWeight: '500', color: '#6e6e73' },
+  pastDate: { fontSize: 11, color: '#aeaeb2', marginTop: 2 },
+  pastActions: { flexDirection: 'row', gap: 4 },
+  pastBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
 })
