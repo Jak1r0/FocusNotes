@@ -1,5 +1,26 @@
 # FocusNotes 发布说明
 
+## 0.3.0（Windows / Android）
+
+版本号：0.3.0（Android versionCode 15）
+
+### 变更
+
+- 液态玻璃材质重构：桌面主窗口、小部件、设置窗统一升级。小部件窗口补真 `backdrop-filter` 模糊（之前是零模糊的伪玻璃）；高透交互态——控件 hover/focus 时降低模糊度，「磨砂面板 + 高透控件」层次出现；SVG `feDisplacementMap` 折射透镜扩展到大面板（卡片/对话框/侧栏），边缘折射不再只覆盖工具栏。
+- 修复手机端「已过纪念日占用小组件待办、无法关闭」BUG：小组件待办 payload 过滤加 `isTaskTodo` 排除纪念日（`App.tsx:239`）；Kotlin 后台镜像 `WidgetMirrorWorker.kt` 同补；倒数页 `CountdownView` 新增「已过」区，带来完成/删除按钮，用户终于能关掉它。
+- 修复桌面端同源问题：`TaskListView.tsx` 倒数卡加 `days>=0` 过滤，`WidgetView.tsx` countdown 切片过滤已过纪念日。
+- `prefers-reduced-transparency` 降级全覆盖。
+
+### 兼容性
+
+- 桌面端可从 0.2.6 覆盖安装，数据目录与档案格式不变。
+- Android versionCode 15，可从 0.2.6 覆盖安装（签名证书与旧版一致）。
+
+### 发布产物与校验
+
+- Windows：`FocusNotes-0.3.0-win-x64.zip`（免安装目录，112 MB）。NSIS 安装包因编译器环境问题暂缺，后续在 CI 环境重试。
+- Android：`FocusNotes-0.3.0.apk`（versionCode 15，v1/v2/v3 签名，证书 SHA-256 `7a851890d7d62edf66d08f7183846517cdcb98f6fc24fc23bfa87b2f2aa39c2b`，与旧版一致），SHA-256 `8575224498b9fc0b1d0930fa5a59b5b2845a49be96636b266dcd6fd4e994dc8c`。
+
 ## 0.2.6（Windows）
 
 版本号：0.2.6
